@@ -136,6 +136,7 @@ export default class DynamicIslandExtension extends Extension {
         };
 
         this._views.dashboard.setShelfEnabled(this._settings.get_boolean('enable-file-shelf'));
+        this._island.setOnClick(event => this._onIslandClicked(event));
         this._island.secondaryActor.setOnClick(() => this._onSplitClicked());
         this._island.setPageActions({
             select: index => this._selectPage(this._pager.pages()[index]?.id),
@@ -144,7 +145,6 @@ export default class DynamicIslandExtension extends Extension {
         this._wireDragDrop();
         this._setupRevealEdge();
 
-        this._signals.connect(this._island, 'button-press-event', (_a, event) => this._onIslandClicked(event));
         this._signals.connect(this._island, 'notify::hover', () => this._onHoverChanged());
         this._signals.connect(this._island, 'scroll-event', (_a, event) => this._onScroll(event));
         this._signals.connect(this._queue, 'changed', () => this._onQueueChanged());
@@ -812,6 +812,7 @@ export default class DynamicIslandExtension extends Extension {
         }
         this._clearMirrors();
         if (this._island) {
+            this._island.setOnClick(null);
             this._island._delegate = null;
             this._island.setSecondary(null);
         }
