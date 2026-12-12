@@ -8,6 +8,7 @@ import {ShelfItem} from './shelfItem.js';
 import {ShelfTextItem} from './textItem.js';
 import {RecentSection} from './recentSection.js';
 import {ImagePreview} from './imagePreview.js';
+import {ShelfScroll} from './shelfScroll.js';
 import {computeOverlayLayout} from './overlayLayout.js';
 import {VERTICAL} from '../../../core/compat.js';
 
@@ -30,6 +31,9 @@ const NO_ACTIONS = {
     copyClip() {},
     removeClip() {},
     clearClips() {},
+    swipe() {
+        return null;
+    },
     zipFiles() {},
     ocrImage() {},
     convertWebp() {},
@@ -57,6 +61,7 @@ export class ShelfView {
 
         this._buildHeader();
         this._buildBody();
+        this._scrollFwd = new ShelfScroll(this.actor, this._scroll, (dx, dy) => this._actions.swipe(dx, dy));
         this._buildActionBar();
         this.setPhoneAvailable(false);
         this._syncState();
@@ -234,6 +239,11 @@ export class ShelfView {
             this._recent.activate(id, button);
     }
 
+    // A scroll the drag helper caught on its window (see ShelfScroll).
+    scrollBy(dx, dy, pixels = false) {
+        this._scrollFwd.scrollBy(dx, dy, pixels);
+    }
+
     // The drag helper is needed for pinned files and for dragging Recent images out.
     get wantsOverlay() {
         return this.count > 0 || (this._recentOn && this._recent.imageCount > 0);
@@ -291,6 +301,7 @@ export class ShelfView {
     // through to it. Recent rows and pinned text rows have no helper hit box, so they stay live.
     setPassthrough(on) {
         this._passthrough = Boolean(on);
+        this._scrollFwd.setActive(this._passthrough);
         this.actor.reactive = !on;
         this._scroll.reactive = !on;
         this._list.reactive = !on;
@@ -433,6 +444,7 @@ export class ShelfView {
     }
 
     destroy() {
+        this._scrollFwd.destroy();
         for (const item of this._items.values())
             item.cancel();
         this._items.clear();

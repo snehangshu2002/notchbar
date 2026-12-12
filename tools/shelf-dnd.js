@@ -22,7 +22,7 @@ import Gtk from 'gi://Gtk?version=4.0';
 import Pango from 'gi://Pango';
 import System from 'system';
 
-const VERSION = '2';
+const VERSION = '3';
 const APP_ID = 'io.github.snehangshu2002.DynamicIsland.ShelfHelper';
 const BUS_NAME = 'io.github.snehangshu2002.DynamicIsland';
 const OBJECT_PATH = '/io/github/snehangshu2002/DynamicIsland/Shelf';
@@ -491,6 +491,17 @@ class ShelfHelper extends Gtk.Application {
             return uris.length > 0;
         });
         win.add_controller(drop);
+
+        // This window sits under the Shelf's lists, so their scrolls land here: hand them back.
+        const scroll = new Gtk.EventControllerScroll({
+            flags: Gtk.EventControllerScrollFlags.BOTH_AXES,
+        });
+        scroll.connect('scroll', (controller, dx, dy) => {
+            const pixels = controller.get_unit?.() === Gdk.ScrollUnit.SURFACE;
+            callShelf('Scroll', new GLib.Variant('(ddb)', [dx, dy, pixels]));
+            return true;
+        });
+        win.add_controller(scroll);
 
         const hitboxes = [];
         const clearHitboxes = () => {

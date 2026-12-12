@@ -36,13 +36,13 @@ echo "-- clipboard: a copied PNG is kept as an image item with a thumbnail"
 png='iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg=='
 ev "$X const St=imports.gi.St; St.Clipboard.get_default().set_content(St.ClipboardType.CLIPBOARD, 'image/png', new GLib.Bytes(GLib.base64_decode('$png'))); 'ok'" >/dev/null; sleep 0.6
 ev "$X const c=e._extras._clips.items; JSON.stringify(c.map(x=>({kind:x.kind, mime:x.mime, size:x.size})))"
-ev "$X const row=d._shelf.recent._list.get_child_at_index(0); const main=row.get_child_at_index(0); JSON.stringify({thumb: main.child.get_child_at_index(0)?.style_class, text: main.child.get_child_at_index(1).get_child_at_index(0).text})"
+ev "$X const tile=d._shelf.recent._tiles[0]?.actor; JSON.stringify({tile: tile?.style_class, thumb: tile?.child?.style_class, rows: d._shelf.recent._list.get_n_children()})"
 echo "-- same image again stays one item; text then image keeps both"
 ev "$X const St=imports.gi.St; St.Clipboard.get_default().set_content(St.ClipboardType.CLIPBOARD, 'image/png', new GLib.Bytes(GLib.base64_decode('$png'))); 'ok'" >/dev/null; sleep 0.6
 ev "$X const St=imports.gi.St; St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, 'hello'); 'ok'" >/dev/null; sleep 0.6
 ev "$X JSON.stringify(e._extras._clips.items.map(x=>x.kind))"
-echo "-- clicking the image row puts the PNG back on the clipboard"
-ev "$X d._shelf.recent._list.get_child_at_index(1).get_child_at_index(0).emit('clicked', 1); 'ok'" >/dev/null; sleep 0.5
+echo "-- clicking the image tile puts the PNG back on the clipboard"
+ev "$X d._shelf.recent._tiles[0].actor.emit('clicked', 1); 'ok'" >/dev/null; sleep 0.5
 ev "const St=imports.gi.St; St.Clipboard.get_default().get_content(St.ClipboardType.CLIPBOARD, 'image/png', (_c, b) => { global._diImg = b?.get_size(); }); 'ok'" >/dev/null; sleep 0.4
 ev "String(global._diImg)"
 ev "$X JSON.stringify(e._extras._clips.items.map(x=>x.kind))"

@@ -21,6 +21,7 @@ export const TAB_FACTORIES = {
         copyClip: id => actions.copyClip(id),
         removeClip: id => actions.removeClip(id),
         clearClips: () => actions.clearClips(),
+        swipe: (dx, dy) => view.feedSwipe(dx, dy),
     }),
     ai: actions => new AiTab(actions),
     notes: actions => new NotesTab(actions),

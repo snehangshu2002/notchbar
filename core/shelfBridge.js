@@ -48,6 +48,7 @@ export class ShelfBridge {
             onDraggingChanged: dragging => this._onDraggingChanged(dragging),
             getClipImage: id => this._shelf?.recentImage(id) ?? null,
             activateClip: (id, button) => this._shelf?.activateClip(id, button),
+            scroll: (dx, dy, pixels) => this._shelf?.scrollBy(dx, dy, pixels),
             onUrisAdded: () => {
                 this._addedDuringNotchDrag = true;
                 this._shelf?.setDragHover(false);

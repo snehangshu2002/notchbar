@@ -32,6 +32,11 @@ const IFACE_XML = `<node>
       <arg type="s" name="mime" direction="out"/>
       <arg type="ay" name="data" direction="out"/>
     </method>
+    <method name="Scroll">
+      <arg type="d" name="dx" direction="in"/>
+      <arg type="d" name="dy" direction="in"/>
+      <arg type="b" name="pixels" direction="in"/>
+    </method>
     <method name="ActivateClip">
       <arg type="s" name="id" direction="in"/>
       <arg type="u" name="button" direction="in"/>
@@ -64,7 +69,8 @@ function acceptableUri(raw) {
 export class ShelfProvider {
     // store: {addUris(uris) -> number added, getUris() -> string[], onUrisAdded(added, uris),
     //         getOverlayLayout() -> object, onDragHover(hover), onDraggingChanged(dragging),
-    //         getClipImage(id) -> {mime, bytes: GLib.Bytes} | null, activateClip(id, button)}
+    //         getClipImage(id) -> {mime, bytes: GLib.Bytes} | null, activateClip(id, button),
+    //         scroll(dx, dy, pixels)}
     // onHelperChanged(running): called when the helper starts or exits.
     constructor(extensionPath, store, onHelperChanged) {
         this._toolPath = GLib.build_filenamev([extensionPath, 'tools', 'shelf-dnd.js']);
@@ -104,6 +110,13 @@ export class ShelfProvider {
 
     SetDragHover(hover) {
         this._store.onDragHover(Boolean(hover));
+    }
+
+    // The helper's window sits under the Shelf and gets the scrolls meant for it. Only moves
+    // the list or the tab, so any caller may; the deltas are bounded all the same.
+    Scroll(dx, dy, pixels) {
+        const clamp = v => (Number.isFinite(v) ? Math.max(-500, Math.min(500, v)) : 0);
+        this._store.scroll?.(clamp(dx), clamp(dy), Boolean(pixels));
     }
 
     SetDragging(dragging) {

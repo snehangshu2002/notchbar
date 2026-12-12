@@ -239,15 +239,28 @@ export class DashboardView {
         const overTabs = this._tabBar.contains(target);
         if (axis !== 'x' && !overTabs)
             return Clutter.EVENT_PROPAGATE;
-        if (step) {
-            const shown = this._strip.visibleIds();
-            const index = shown.indexOf(this._tab) + step;
-            if (index >= 0 && index < shown.length)
-                this._showTab(shown[index]);
-            else if (axis === 'x')
-                this._actions.swapPage?.(step);
-        }
+        if (step)
+            this._stepTab(step, axis === 'x');
         return Clutter.EVENT_STOP;
+    }
+
+    _stepTab(step, sideways) {
+        const shown = this._strip.visibleIds();
+        const index = shown.indexOf(this._tab) + step;
+        if (index >= 0 && index < shown.length)
+            this._showTab(shown[index]);
+        else if (sideways)
+            this._actions.swapPage?.(step);
+    }
+
+    // A scroll the Shelf's drag helper caught (its window sits under the Shelf's lists):
+    // sideways moves tabs like a swipe on the dashboard. Returns the gesture's axis, so the
+    // Shelf scrolls its list only for vertical ones.
+    feedSwipe(dx, dy) {
+        const {axis, step} = this._scrollStepper.feedDelta(dx, dy);
+        if (axis === 'x' && step)
+            this._stepTab(step, true);
+        return axis;
     }
 
     _showTab(id) {

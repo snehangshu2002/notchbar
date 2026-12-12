@@ -49,12 +49,19 @@ export class ScrollStepper {
     }
 
     _smooth(event) {
+        const [dx, dy] = event.get_scroll_delta();
+        return this.feedDelta(dx, dy,
+            event.get_scroll_finish_flags() !== Clutter.ScrollFinishFlags.NONE);
+    }
+
+    // Smooth deltas in wheel-click units, also from the Shelf's drag helper, which receives
+    // the scrolls that land on its window instead of the Shell.
+    feedDelta(dx, dy, finished = false) {
         const now = GLib.get_monotonic_time() / 1000;
         if (now - this._last > IDLE_MS)
             this._reset();
         this._last = now;
 
-        const [dx, dy] = event.get_scroll_delta();
         this._accX += dx;
         this._accY += dy;
         if (!this._axis && Math.max(Math.abs(this._accX), Math.abs(this._accY)) >= THRESHOLD)
@@ -73,7 +80,7 @@ export class ScrollStepper {
             }
         }
         // Finger lifted (Clutter 14 / GNOME 46 marks the last event of a touchpad scroll).
-        if (event.get_scroll_finish_flags() !== Clutter.ScrollFinishFlags.NONE) {
+        if (finished) {
             this._reset();
             this._last = 0;
         }
