@@ -1,6 +1,7 @@
 // Where the GTK drop/drag helper window (tools/shelf-dnd.js) has to sit over the Shelf, and
-// where its drag-out hit boxes go: one per pinned file row, plus "Drag All". Positions are
-// stage coordinates; rows are relative to the layout's origin.
+// where its drag-out hit boxes go: one per pinned file row, "Drag All", and one per Recent
+// image tile (or the open image preview), which carry `clipId` instead of `uris`. Positions
+// are stage coordinates; rows are relative to the layout's origin.
 
 const HIDDEN = Object.freeze({visible: false, x: 0, y: 0, width: 0, height: 0, rows: []});
 
@@ -10,12 +11,15 @@ function boundsOf(actor) {
     return {x, y, w, h};
 }
 
-// shelf: {actor, scroll, uriItems: [ShelfItem], dragAllBtn, uris}
+// shelf: {actor, scroll, uriItems: [ShelfItem], clipItems: [{id, actor}], dragAllBtn, uris}
 export function computeOverlayLayout(shelf) {
     if (!shelf.actor.mapped)
         return HIDDEN;
 
-    if (shelf.uriItems.length === 0) {
+    // Hidden rows keep a stale allocation; only what is on screen can be grabbed.
+    const uriItems = shelf.uriItems.filter(item => item.main.mapped);
+    const clipItems = (shelf.clipItems ?? []).filter(c => c.actor.mapped);
+    if (uriItems.length === 0 && clipItems.length === 0) {
         const a = boundsOf(shelf.actor);
         return {
             visible: a.w >= 4 && a.h >= 4,
@@ -29,15 +33,24 @@ export function computeOverlayLayout(shelf) {
 
     const s = boundsOf(shelf.scroll);
     const rawRows = [];
-    for (const item of shelf.uriItems) {
-        const r = boundsOf(item.main);
-        // Only the part of the row the scroll view actually shows can be grabbed.
+    // Only the part of a row the scroll view actually shows can be grabbed.
+    const visiblePart = actor => {
+        const r = boundsOf(actor);
         const top = Math.max(s.y, r.y);
         const bottom = Math.min(s.y + s.h, r.y + r.h);
-        if (bottom - top >= 4 && r.w >= 4) {
-            rawRows.push({uris: [item.uri], name: item.name, x: Math.round(r.x), y: Math.round(top),
-                width: Math.round(r.w), height: Math.round(bottom - top)});
-        }
+        if (bottom - top < 4 || r.w < 4)
+            return null;
+        return {x: Math.round(r.x), y: Math.round(top), width: Math.round(r.w), height: Math.round(bottom - top)};
+    };
+    for (const item of uriItems) {
+        const part = visiblePart(item.main);
+        if (part)
+            rawRows.push({uris: [item.uri], name: item.name, ...part});
+    }
+    for (const clip of clipItems) {
+        const part = visiblePart(clip.actor);
+        if (part)
+            rawRows.push({clipId: clip.id, name: 'Image', ...part});
     }
     const drag = shelf.dragAllBtn;
     if (drag.visible && drag.mapped) {

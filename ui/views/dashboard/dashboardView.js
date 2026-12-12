@@ -232,6 +232,8 @@ export class DashboardView {
 
     // Sideways anywhere, or any direction over the tab bar, moves one tab per swipe or
     // wheel click. Vertical elsewhere goes on to the lists and then the island's swap.
+    // A sideways swipe past the first or last tab goes to the island's next page (media),
+    // since this handler keeps the island from ever seeing it.
     _onScroll(event, target) {
         const {axis, step} = this._scrollStepper.feed(event);
         const overTabs = this._tabBar.contains(target);
@@ -242,6 +244,8 @@ export class DashboardView {
             const index = shown.indexOf(this._tab) + step;
             if (index >= 0 && index < shown.length)
                 this._showTab(shown[index]);
+            else if (axis === 'x')
+                this._actions.swapPage?.(step);
         }
         return Clutter.EVENT_STOP;
     }

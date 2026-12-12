@@ -155,6 +155,9 @@ Not verifiable from the automated nested session. Ticked items were confirmed by
 - [ ] System tab & Caffeine: CPU/Memory process sorting and 2-click `Kill?` on a real user process, real UPower `PowerProfiles` switching (`Saver`/`Balanced`/`Perf`), and Caffeine `org.gnome.SessionManager` idle/sleep inhibition under real desktop idle (manual toggle and `caffeine-during-tasks`)
 - [ ] Shelf quick actions: real `tesseract` OCR copies text to clipboard, `magick`/`convert` creates non-overwriting `.webp` files beside originals, and `zip` creates archives in `~/Downloads`
 - [ ] Preferences: **Setup and Health Check** rows on the Extras page report accurate status and **Copy command** buttons work on a real desktop
+- [ ] Shelf Recent images: tiles drag into real apps (chat, browser upload, image editor) as image data; right-click preview drags too; clicks reach the tiles while the drag helper runs
+- [ ] Dashboard: a sideways touchpad swipe past the first/last tab switches to the media page on a real touchpad
+- [ ] Caffeine over a real screen lock: no suspend while locked with Awake on, released after unlock
 
 ## Notes
 - Animations in the nested session sometimes stall (likely when the nested window isn't being drawn, e.g. covered on the desktop): a test then reads the previous island size with the right content. Rerun before treating that as a regression; identical code passed on rerun in 4c.

@@ -230,12 +230,17 @@ moves it up into Pinned; text stays in memory, an image is saved like a pasted o
   the file, use **Copy All** to paste the files in Files, or **Send to Phone** through
   [GSConnect](https://extensions.gnome.org/extension/1319/gsconnect/).
 - **Quick actions (tool-aware).** When the matching local tool and files are present, **Zip**
-  creates an archive in `~/Downloads` (`zip` or `python3`), **OCR** copies text from a single
+  creates an archive in `~/Downloads` (`python3` or `zip`; folders included, same-named files
+  kept as `name (1)`), **OCR** copies text from a single
   image to the clipboard (`tesseract`), and **WebP** converts local images alongside the originals
   without overwriting existing files (ImageMagick `magick`/`convert`).
 
 Recent keeps the last 15 copied texts, images and files in memory only; phone codes are never
 kept. Use the **Filter recent…** box to filter them in memory, and click a row to copy it again.
+Copied images (screenshots) show as tiles: click one to copy it, drag it straight into any app
+(a chat, a browser upload, an image editor), or right-click it for a big preview with Copy,
+Pin and Forget. The drag sends the image itself, so nothing is written to disk; some file
+managers only accept files, so pin the image first to drop it into a folder.
 
 The Shelf holds references to your files, not copies. It empties when you lock the screen, log
 out or disable the extension. On Wayland, drops and drags go through a small invisible helper window

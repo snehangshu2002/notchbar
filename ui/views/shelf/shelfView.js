@@ -7,6 +7,7 @@ import {extractUris, isFileUri} from '../../../core/uris.js';
 import {ShelfItem} from './shelfItem.js';
 import {ShelfTextItem} from './textItem.js';
 import {RecentSection} from './recentSection.js';
+import {ImagePreview} from './imagePreview.js';
 import {computeOverlayLayout} from './overlayLayout.js';
 import {VERTICAL} from '../../../core/compat.js';
 
@@ -131,11 +132,25 @@ export class ShelfView {
             removeClip: id => this._actions.removeClip(id),
             clearClips: () => this._actions.clearClips(),
             pin: item => this.pin(item),
+            preview: item => this.openPreview(item),
+        });
+        this._preview = new ImagePreview({
+            copy: id => this._actions.copyClip(id),
+            pin: item => {
+                this.closePreview();
+                this.pin(item);
+            },
+            forget: id => {
+                this.closePreview();
+                this._actions.removeClip(id);
+            },
+            close: () => this.closePreview(),
         });
 
         content.add_child(this._empty);
         content.add_child(this._list);
         content.add_child(this._recent.actor);
+        content.add_child(this._preview.actor);
         this._scroll.add_child(content);
         this._scroll.connect('notify::allocation', () => this._actions.onLayoutChanged());
         this._list.connect('notify::allocation', () => this._actions.onLayoutChanged());
@@ -170,13 +185,58 @@ export class ShelfView {
         this._recentOn = Boolean(recent);
         this._pasteBtn.visible = this._filesOn;
         this._pickBtn.visible = this._filesOn;
-        this._recent.actor.visible = this._recentOn;
+        if (!this._recentOn)
+            this._preview.hide();
         this._syncState();
     }
 
     setRecent(items) {
         this._recent.update(items);
+        const shown = this._preview.item;
+        if (shown && !this._recent.imageItem(shown.id))
+            this._preview.hide();
+        // Changed, so the drag helper starts (or stops) for Recent images and refetches them.
+        this._syncState(true);
+    }
+
+    // Shows a Recent image large in place of the lists (right-click on its tile).
+    openPreview(item) {
+        if (item?.kind !== 'image')
+            return;
+        this._preview.show(item);
         this._syncState();
+        this._actions.onLayoutChanged();
+    }
+
+    closePreview() {
+        if (!this._preview.isOpen)
+            return;
+        this._preview.hide();
+        this._syncState();
+        this._actions.onLayoutChanged();
+    }
+
+    get previewOpen() {
+        return this._preview.isOpen;
+    }
+
+    // Image bytes for the drag helper (Recent stays in memory; nothing is written to disk).
+    recentImage(id) {
+        const item = this._recent.imageItem(id);
+        return item ? {mime: item.mime, bytes: item.bytes} : null;
+    }
+
+    // A click the drag helper received on a Recent tile or the preview (it owns their input).
+    activateClip(id, button) {
+        if (this._preview.item?.id === id)
+            this._preview.activate(button);
+        else
+            this._recent.activate(id, button);
+    }
+
+    // The drag helper is needed for pinned files and for dragging Recent images out.
+    get wantsOverlay() {
+        return this.count > 0 || (this._recentOn && this._recent.imageCount > 0);
     }
 
     // Moves a Recent clipboard item up into Pinned, then forgets it from Recent.
@@ -214,6 +274,8 @@ export class ShelfView {
 
     setDragHover(active) {
         if (active)
+            this.closePreview();
+        if (active)
             this.actor.add_style_class_name('di-shelf-dragover');
         else
             this.actor.remove_style_class_name('di-shelf-dragover');
@@ -236,6 +298,8 @@ export class ShelfView {
         this._dragAllBtn.reactive = !on;
         for (const item of this._items.values())
             item.setPassthrough(on);
+        this._recent.setPassthrough(on);
+        this._preview.setPassthrough(on);
     }
 
     getOverlayLayout() {
@@ -243,6 +307,9 @@ export class ShelfView {
             actor: this.actor,
             scroll: this._scroll,
             uriItems: [...this._items.values()],
+            clipItems: this._preview.isOpen
+                ? [{id: this._preview.item.id, actor: this._preview.image}]
+                : this._recent.tiles.map(t => ({id: t.item.id, actor: t.actor})),
             dragAllBtn: this._dragAllBtn,
             uris: this.items,
         });
@@ -352,6 +419,14 @@ export class ShelfView {
         this._clearBtn.opacity = any ? 255 : 90;
         this._title.text = any ? `Shelf · ${count}` : 'Shelf';
         this._syncActionBar();
+        // The preview takes the lists' place while it is open.
+        if (this._preview?.isOpen) {
+            this._empty.visible = false;
+            this._list.visible = false;
+            this._recent.actor.visible = false;
+        } else {
+            this._recent.actor.visible = this._recentOn;
+        }
         this._actions.onCountChanged(count);
         if (changed)
             this._actions.onItemsChanged(this.items);

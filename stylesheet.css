@@ -1831,8 +1831,43 @@
     color: rgba(255, 255, 255, 0.5);
 }
 
-.di-shelf-recent-thumb {
-    border-radius: 6px;
+.di-shelf-tiles {
+    spacing: 6px;
+    padding: 2px 6px 2px 0;
+}
+
+/* Recent images: square tiles; click copies, right-click opens the preview. */
+.di-shelf-tile {
+    padding: 4px;
+    border-radius: 12px;
+    background-color: rgba(255, 255, 255, 0.07);
+}
+
+.di-shelf-tile:hover {
+    background-color: rgba(255, 255, 255, 0.16);
+}
+
+.di-shelf-tile:copied {
+    background-color: rgba(48, 209, 88, 0.28);
+}
+
+.di-shelf-tile-img {
+    border-radius: 8px;
+}
+
+.di-shelf-preview {
+    spacing: 6px;
+    padding: 4px 6px 4px 0;
+}
+
+.di-shelf-preview-btn {
+    padding: 4px;
+    border-radius: 14px;
+    background-color: rgba(255, 255, 255, 0.05);
+}
+
+.di-shelf-preview-btn:hover {
+    background-color: rgba(255, 255, 255, 0.10);
 }
 
 .di-shelf-recent-empty {

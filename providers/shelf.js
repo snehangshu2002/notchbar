@@ -27,6 +27,15 @@ const IFACE_XML = `<node>
     <method name="SetDragging">
       <arg type="b" name="dragging" direction="in"/>
     </method>
+    <method name="GetClipImage">
+      <arg type="s" name="id" direction="in"/>
+      <arg type="s" name="mime" direction="out"/>
+      <arg type="ay" name="data" direction="out"/>
+    </method>
+    <method name="ActivateClip">
+      <arg type="s" name="id" direction="in"/>
+      <arg type="u" name="button" direction="in"/>
+    </method>
     <signal name="Changed"/>
     <signal name="LayoutChanged"/>
   </interface>
@@ -54,7 +63,8 @@ function acceptableUri(raw) {
 // connection, so it is reachable as BUS_NAME or org.gnome.Shell alike.
 export class ShelfProvider {
     // store: {addUris(uris) -> number added, getUris() -> string[], onUrisAdded(added, uris),
-    //         getOverlayLayout() -> object, onDragHover(hover), onDraggingChanged(dragging)}
+    //         getOverlayLayout() -> object, onDragHover(hover), onDraggingChanged(dragging),
+    //         getClipImage(id) -> {mime, bytes: GLib.Bytes} | null, activateClip(id, button)}
     // onHelperChanged(running): called when the helper starts or exits.
     constructor(extensionPath, store, onHelperChanged) {
         this._toolPath = GLib.build_filenamev([extensionPath, 'tools', 'shelf-dnd.js']);
@@ -106,6 +116,54 @@ export class ShelfProvider {
             this._pendingClose = false;
             this.closeDropHelper();
         }
+    }
+
+    // Clipboard history is private: only our own helper process (matched by pid) may read a
+    // Recent image or act on a Recent item, never any other client on the session bus.
+    _fromHelper(invocation, cb) {
+        const deny = () => invocation.return_dbus_error('org.freedesktop.DBus.Error.AccessDenied',
+            'Only the Shelf helper may ask');
+        const sender = invocation.get_sender();
+        if (!sender || this.helperPid <= 0) {
+            deny();
+            return;
+        }
+        Gio.DBus.session.call('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus',
+            'GetConnectionUnixProcessID', new GLib.Variant('(s)', [sender]), new GLib.VariantType('(u)'),
+            Gio.DBusCallFlags.NONE, -1, null, (conn, res) => {
+                let pid = 0;
+                try {
+                    [pid] = conn.call_finish(res).deepUnpack();
+                } catch {
+                    pid = 0;
+                }
+                if (!this._dbusImpl || pid <= 0 || pid !== this.helperPid)
+                    deny();
+                else
+                    cb();
+            });
+    }
+
+    GetClipImageAsync([id], invocation) {
+        this._fromHelper(invocation, () => {
+            const img = this._store.getClipImage?.(String(id));
+            if (!img?.bytes) {
+                invocation.return_dbus_error('org.freedesktop.DBus.Error.InvalidArgs', 'No such image');
+                return;
+            }
+            const bytes = img.bytes instanceof GLib.Bytes ? img.bytes : new GLib.Bytes(img.bytes);
+            invocation.return_value(GLib.Variant.new_tuple([
+                GLib.Variant.new_string(img.mime || 'image/png'),
+                GLib.Variant.new_from_bytes(new GLib.VariantType('ay'), bytes, true),
+            ]));
+        });
+    }
+
+    ActivateClipAsync([id, button], invocation) {
+        this._fromHelper(invocation, () => {
+            this._store.activateClip?.(String(id), Number(button));
+            invocation.return_value(null);
+        });
     }
 
     // The view calls this (through extension.js) whenever its list changes, so the helper's

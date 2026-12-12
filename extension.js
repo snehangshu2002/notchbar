@@ -106,6 +106,7 @@ export default class DynamicIslandExtension extends Extension {
             }),
             dashboard: new DashboardView({
                 setDetail: on => this._dashboard?.actions.setDetail(on),
+                swapPage: step => this._swap(step),
                 activate: id => this._dashboard?.actions.activate(id),
                 invokeAction: (id, index) => this._dashboard?.actions.invokeAction(id, index),
                 dismiss: id => this._dashboard?.actions.dismiss(id),

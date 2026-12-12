@@ -46,6 +46,8 @@ export class ShelfBridge {
             getOverlayLayout: () => this._getOverlayLayout(),
             onDragHover: hover => this._shelf?.setDragHover(hover),
             onDraggingChanged: dragging => this._onDraggingChanged(dragging),
+            getClipImage: id => this._shelf?.recentImage(id) ?? null,
+            activateClip: (id, button) => this._shelf?.activateClip(id, button),
             onUrisAdded: () => {
                 this._addedDuringNotchDrag = true;
                 this._shelf?.setDragHover(false);
@@ -65,7 +67,7 @@ export class ShelfBridge {
                     if (!this._addedDuringNotchDrag && this._autoOpenedForDrag) {
                         this._host?.setShelfOverlayPassthrough(false);
                         this._host?.closeIsland();
-                    } else if (this._shelfTabVisible && (this._shelf?.count ?? 0) > 0) {
+                    } else if (this._shelfTabVisible && this._shelf?.wantsOverlay) {
                         this._host?.setShelfOverlayPassthrough(true, {allReactiveOff: false});
                         this._provider?.openDropHelper({mode: 'drop'});
                     } else {
@@ -186,7 +188,7 @@ export class ShelfBridge {
             return;
         if (this._provider?.helperMode === 'notch')
             return;
-        if ((this._shelf?.count ?? 0) > 0) {
+        if (this._shelf?.wantsOverlay) {
             this._host?.setShelfOverlayPassthrough(true, {allReactiveOff: false});
             if (!this._provider?.isDropHelperOpen())
                 this._provider?.openDropHelper({mode: 'drop'});

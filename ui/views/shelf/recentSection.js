@@ -9,9 +9,9 @@ import {formatAge} from '../dashboard/format.js';
 import {VERTICAL} from '../../../core/compat.js';
 
 const PREVIEW_CHARS = 120;
-const THUMB_SIZE = 36;
+const TILE_SIZE = 72;
 
-function formatBytes(n) {
+export function formatBytes(n) {
     if (n < 1024 * 1024)
         return `${Math.max(1, Math.round(n / 1024))} KB`;
     return `${(n / (1024 * 1024)).toFixed(1)} MB`;
@@ -37,12 +37,15 @@ function iconButton(styleClass, iconName, accessibleName, onClick) {
 }
 
 // The Shelf's lower half: what was copied lately (text, images, files), in memory only.
-// Click a row to copy it again, pin it to keep it on the Shelf, ✕ to forget it.
-// actions: {copyClip(id), removeClip(id), clearClips(), pin(item)}
+// Click a row to copy it again, pin it to keep it on the Shelf, ✕ to forget it. Images are
+// tiles: click copies, right-click opens the big preview (pin and forget live there).
+// actions: {copyClip(id), removeClip(id), clearClips(), pin(item), preview(item)}
 export class RecentSection {
     constructor(actions) {
         this._actions = actions;
         this._items = [];
+        this._tiles = []; // {item, actor}
+        this._passthrough = false;
 
         this.actor = new St.BoxLayout({style_class: 'di-shelf-recent', ...VERTICAL, x_expand: true});
         const head = new St.BoxLayout({style_class: 'di-shelf-section-head', x_expand: true});
@@ -61,6 +64,10 @@ export class RecentSection {
         this._searchEntry.clutter_text.connect('text-changed', () => this._applyFilter());
         this.actor.add_child(this._searchEntry);
 
+        // One row: history keeps at most 5 images, and 5 tiles fit the Shelf's width. (A
+        // Clutter.FlowLayout here was allocated zero height inside the scroll view.)
+        this._tileBox = new St.BoxLayout({style_class: 'di-shelf-tiles', x_expand: true});
+        this.actor.add_child(this._tileBox);
         this._list = new St.BoxLayout({style_class: 'di-shelf-list', ...VERTICAL, x_expand: true});
         this.actor.add_child(this._list);
         this._noMatch = label('No matching recent items', 'di-shelf-recent-empty',
@@ -74,6 +81,40 @@ export class RecentSection {
 
     get count() {
         return this._items.length;
+    }
+
+    get imageCount() {
+        return this._items.filter(i => i.kind === 'image').length;
+    }
+
+    imageItem(id) {
+        return this._items.find(i => i.id === id && i.kind === 'image') ?? null;
+    }
+
+    // Image tiles on screen, for the drag helper's hit boxes.
+    get tiles() {
+        return this._tiles.filter(t => t.actor.mapped);
+    }
+
+    // button: 1 copies, 3 opens the preview. Also reached from the drag helper, which owns
+    // the tiles' input while it runs.
+    activate(id, button) {
+        const tile = this._tiles.find(t => t.item.id === id);
+        if (!tile)
+            return;
+        if (button === Clutter.BUTTON_SECONDARY) {
+            this._actions.preview(tile.item);
+            return;
+        }
+        this._actions.copyClip(id);
+        tile.actor.add_style_pseudo_class('copied');
+    }
+
+    // While the drag helper runs it sits under the tiles and takes their clicks and drags.
+    setPassthrough(on) {
+        this._passthrough = Boolean(on);
+        for (const t of this._tiles)
+            t.actor.reactive = !this._passthrough;
     }
 
     update(items) {
@@ -99,26 +140,48 @@ export class RecentSection {
 
     _applyFilter() {
         this._list.destroy_all_children();
+        this._tileBox.destroy_all_children();
+        this._tiles = [];
         if (this._items.length === 0) {
             this._list.visible = false;
+            this._tileBox.visible = false;
             this._noMatch.visible = false;
             return;
         }
         const query = (this._searchEntry.text ?? '').trim().toLowerCase();
         const filtered = query ? this._items.filter(item => this._matches(item, query)) : this._items;
-        for (const item of filtered)
-            this._list.add_child(this._row(item));
-        const hasMatches = filtered.length > 0;
-        this._list.visible = hasMatches;
-        this._noMatch.visible = !hasMatches;
+        for (const item of filtered) {
+            if (item.kind === 'image') {
+                const actor = this._tile(item);
+                this._tiles.push({item, actor});
+                this._tileBox.add_child(actor);
+            } else {
+                this._list.add_child(this._row(item));
+            }
+        }
+        this._tileBox.visible = this._tiles.length > 0;
+        this._list.visible = this._list.get_n_children() > 0;
+        this._noMatch.visible = filtered.length === 0;
+    }
+
+    _tile(item) {
+        const btn = new St.Button({
+            style_class: 'di-shelf-tile',
+            button_mask: St.ButtonMask.ONE | St.ButtonMask.THREE,
+            can_focus: false,
+            reactive: !this._passthrough,
+            accessible_name: `Image, ${formatBytes(item.size)}`,
+            // Decoded by St's texture cache off the main thread, straight from memory.
+            child: new St.Icon({style_class: 'di-shelf-tile-img', gicon: Gio.BytesIcon.new(item.bytes), icon_size: TILE_SIZE}),
+        });
+        btn.connect('clicked', (_b, button) => this.activate(item.id, button));
+        return btn;
     }
 
     _content(item) {
         const box = new St.BoxLayout({...VERTICAL, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
         let title;
-        if (item.kind === 'image')
-            title = `Image · ${formatBytes(item.size)}`;
-        else if (item.kind === 'files')
+        if (item.kind === 'files')
             title = filesTitle(item.uris);
         else
             title = item.text.replace(/\s+/g, ' ').trim().slice(0, PREVIEW_CHARS);
@@ -128,13 +191,8 @@ export class RecentSection {
         box.add_child(label(formatAge(GLib.get_real_time() / 1e6, item.time), 'di-shelf-recent-time'));
 
         const lead = new St.BoxLayout({x_expand: true, style_class: 'di-shelf-item-content'});
-        if (item.kind === 'image') {
-            // Decoded by St's texture cache off the main thread, straight from memory.
-            lead.add_child(new St.Icon({style_class: 'di-shelf-recent-thumb', gicon: Gio.BytesIcon.new(item.bytes), icon_size: THUMB_SIZE}));
-        } else {
-            const icon = item.kind === 'files' ? 'folder-documents-symbolic' : 'edit-paste-symbolic';
-            lead.add_child(new St.Icon({style_class: 'di-shelf-item-icon', icon_name: icon, icon_size: 16, y_align: Clutter.ActorAlign.CENTER}));
-        }
+        const icon = item.kind === 'files' ? 'folder-documents-symbolic' : 'edit-paste-symbolic';
+        lead.add_child(new St.Icon({style_class: 'di-shelf-item-icon', icon_name: icon, icon_size: 16, y_align: Clutter.ActorAlign.CENTER}));
         lead.add_child(box);
         return lead;
     }

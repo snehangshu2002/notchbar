@@ -22,7 +22,7 @@ import Gtk from 'gi://Gtk?version=4.0';
 import Pango from 'gi://Pango';
 import System from 'system';
 
-const VERSION = '1';
+const VERSION = '2';
 const APP_ID = 'io.github.snehangshu2002.DynamicIsland.ShelfHelper';
 const BUS_NAME = 'io.github.snehangshu2002.DynamicIsland';
 const OBJECT_PATH = '/io/github/snehangshu2002/DynamicIsland/Shelf';
@@ -185,6 +185,15 @@ function fileListProvider(uris) {
     return Gdk.ContentProvider.new_union(providers);
 }
 
+// A Recent clipboard image, from memory: the raw bytes in their own type, plus a texture so
+// apps that only take another image format get one converted by GTK. Never a file.
+function imageProvider(clip) {
+    const providers = [Gdk.ContentProvider.new_for_bytes(clip.mime || 'image/png', clip.bytes)];
+    if (clip.texture)
+        providers.push(Gdk.ContentProvider.new_for_value(clip.texture));
+    return Gdk.ContentProvider.new_union(providers);
+}
+
 const ShelfHelper = GObject.registerClass(
 class ShelfHelper extends Gtk.Application {
     _init() {
@@ -199,6 +208,111 @@ class ShelfHelper extends Gtk.Application {
         this._dropping = false;
         this._activeDrags = 0;
         this._pendingLayout = false;
+        this._clips = new Map(); // Recent image id -> {mime, bytes, texture}, null while fetching
+    }
+
+    // Counts drags in flight so the overlay isn't rebuilt under one, and tells the Shell.
+    _dragTracker(refresh) {
+        let dragging = false;
+        let ended = false;
+        return {
+            get dragging() {
+                return dragging;
+            },
+            begin: () => {
+                dragging = true;
+                ended = false;
+                this._activeDrags++;
+                if (this._activeDrags === 1)
+                    setDragging(true);
+            },
+            finish: () => {
+                if (ended)
+                    return;
+                ended = true;
+                dragging = false;
+                if (this._activeDrags > 0)
+                    this._activeDrags--;
+                if (this._activeDrags === 0) {
+                    setDragging(false);
+                    if (this._pendingLayout)
+                        refresh();
+                }
+            },
+        };
+    }
+
+    _fetchClip(id) {
+        if (this._clips.has(id))
+            return;
+        this._clips.set(id, null);
+        callShelf('GetClipImage', new GLib.Variant('(s)', [id]), reply => {
+            if (!this._clips.has(id))
+                return;
+            if (!reply) {
+                this._clips.delete(id);
+                return;
+            }
+            try {
+                const [mime, data] = reply.deepUnpack();
+                const bytes = data instanceof GLib.Bytes ? data : new GLib.Bytes(data);
+                let texture = null;
+                try {
+                    texture = Gdk.Texture.new_from_bytes(bytes);
+                } catch {
+                    texture = null; // Still draggable as raw bytes.
+                }
+                this._clips.set(id, {mime, bytes, texture});
+            } catch (e) {
+                printerr(`shelf-dnd: GetClipImage unpack failed: ${e.message}`);
+                this._clips.delete(id);
+            }
+        });
+    }
+
+    // Hit box over a Recent image tile or the image preview: drag the image out, and pass
+    // clicks (copy, right-click preview) back to the Shell, which can't see them while we
+    // sit under its non-reactive actors.
+    _clipHitbox(row, refresh) {
+        const id = row.clipId;
+        this._fetchClip(id);
+        const box = new Gtk.Box({
+            width_request: Math.max(1, Math.round(row.width)),
+            height_request: Math.max(1, Math.round(row.height)),
+        });
+        box.add_css_class('di-overlay-hit');
+        const tracker = this._dragTracker(refresh);
+
+        const source = new Gtk.DragSource({actions: Gdk.DragAction.COPY});
+        source.connect('prepare', () => {
+            const clip = this._clips.get(id);
+            return clip ? imageProvider(clip) : null;
+        });
+        source.connect('drag-begin', (_src, drag) => {
+            tracker.begin();
+            const clip = this._clips.get(id);
+            const preview = new Gtk.Box();
+            preview.add_css_class('di-drag-preview');
+            preview.append(clip?.texture
+                ? new Gtk.Image({paintable: clip.texture, pixel_size: 96})
+                : new Gtk.Image({icon_name: 'image-x-generic-symbolic', pixel_size: 16}));
+            Gtk.DragIcon.get_for_drag(drag).set_child(preview);
+        });
+        source.connect('drag-cancel', () => {
+            tracker.finish();
+            return false;
+        });
+        source.connect('drag-end', () => tracker.finish());
+        box.add_controller(source);
+
+        const click = new Gtk.GestureClick({button: 0});
+        click.connect('released', gesture => {
+            if (tracker.dragging)
+                return;
+            callShelf('ActivateClip', new GLib.Variant('(su)', [id, gesture.get_current_button()]));
+        });
+        box.add_controller(click);
+        return box;
     }
 
     vfunc_startup() {
@@ -397,6 +511,11 @@ class ShelfHelper extends Gtk.Application {
                     return;
                 }
                 clearHitboxes();
+                const clipIds = new Set((layout?.rows ?? []).map(r => r?.clipId).filter(Boolean));
+                for (const id of [...this._clips.keys()]) {
+                    if (!clipIds.has(id))
+                        this._clips.delete(id);
+                }
                 if (!layout || !layout.visible)
                     return;
                 if (layout.width > 0 && layout.height > 0) {
@@ -405,6 +524,12 @@ class ShelfHelper extends Gtk.Application {
                         Math.max(1, Math.round(layout.height)));
                 }
                 for (const row of layout.rows ?? []) {
+                    if (typeof row?.clipId === 'string' && row.width > 0 && row.height > 0) {
+                        const box = this._clipHitbox(row, refreshOverlay);
+                        fixed.put(box, Math.round(row.x ?? 0), Math.round(row.y ?? 0));
+                        hitboxes.push(box);
+                        continue;
+                    }
                     const uris = Array.isArray(row?.uris) ? row.uris.filter(Boolean) : [];
                     if (!uris.length || !(row.width > 0) || !(row.height > 0))
                         continue;
