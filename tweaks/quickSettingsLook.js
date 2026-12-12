@@ -8,7 +8,8 @@ const STYLE_CLASS = 'di-qs';
 // hairline edge, pill toggles that turn white when on, white sliders. Pure CSS scoped under
 // one class on the menu's actor, so GNOME's own look is back the moment the class goes.
 // Checked against GNOME Shell 46: ui/panel.js (statusArea.quickSettings), ui/quickSettings.js
-// (.quick-settings, .quick-toggle, .quick-menu-toggle, .quick-slider, .quick-toggle-menu).
+// (.quick-settings, .quick-toggle, .quick-menu-toggle, .quick-slider, .quick-toggle-menu)
+// and GNOME Shell 48–51 (.quick-toggle-has-menu, .quick-toggle-menu-button, .quick-toggle-separator).
 function quickSettingsLookTweak() {
     let target = null;
     return {

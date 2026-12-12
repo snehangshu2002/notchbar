@@ -603,7 +603,12 @@ export default class DynamicIslandExtension extends Extension {
                     : pct < 0.34 ? 'audio-volume-low-symbolic'
                     : pct < 0.67 ? 'audio-volume-medium-symbolic'
                     : 'audio-volume-high-symbolic';
-                Main.osdWindowManager.show(-1, new Gio.ThemedIcon({name: icon}), null, pct, 1);
+                const gicon = new Gio.ThemedIcon({name: icon});
+                // GNOME 49–51 replaced show(-1, ...) with showAll(icon, label, level, maxLevel).
+                if (typeof Main.osdWindowManager.showAll === 'function')
+                    Main.osdWindowManager.showAll(gicon, null, pct, 1);
+                else
+                    Main.osdWindowManager.show(-1, gicon, null, pct, 1);
             }
         } catch (e) {
             console.debug(`notchbar: scroll volume failed: ${e.message}`);

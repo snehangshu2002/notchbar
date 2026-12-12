@@ -2,8 +2,7 @@
 // Copyright (C) 2026 zickrian.
 // Adapted for Notchbar, 2026, snehangshu2002
 
-import St from 'gi://St';
-
+import {animationsEnabled} from '../core/compat.js';
 import {CALM, LIVELY, Spring, SpringDriver} from '../core/spring.js';
 
 // Corner radii; they match the :notch / :pill / :expanded rules in stylesheet.css.
@@ -135,7 +134,7 @@ export class IslandMorph {
 
     _run() {
         // Reduced motion, or no frames to animate with (unmapped, e.g. under a fullscreen window).
-        if (!St.Settings.get().enable_animations || !this._island.mapped) {
+        if (!animationsEnabled() || !this._island.mapped) {
             this._driver.stop();
             for (const spring of this._springs)
                 spring.reset(spring.target);
@@ -149,7 +148,7 @@ export class IslandMorph {
 
     /** A rubber-band stretch on takeover: a kick of width velocity, sprung back with a bit of bounce. */
     nudge() {
-        if (!this._active || !St.Settings.get().enable_animations || !this._island.mapped)
+        if (!this._active || !animationsEnabled() || !this._island.mapped)
             return;
         this._w.setTarget(this._w.target, LIVELY);
         this._w.velocity += NUDGE_VELOCITY;
