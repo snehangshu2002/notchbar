@@ -148,6 +148,17 @@ gdbus call --session -d io.github.snehangshu2002.DynamicIsland -o /io/github/sne
 sleep 0.6
 ev "const e=Main.extensionManager.lookup('$U').stateObj; JSON.stringify({caf:e._caffeine.getState(), dot:e._views.dashboard._compact._caffeineDot.visible})"
 gnome-extensions disable $U; sleep 0.6
+echo "-- screen lock: suspend-only inhibit (flags 4) carried over, released on unlock"
+gnome-extensions enable $U; sleep 1
+ev "const e=Main.extensionManager.lookup('$U').stateObj; e._caffeine.setManual(true); 'ok'"
+sleep 0.4
+# A real lock pushes the unlock-dialog mode and GNOME disables the extension; fake only isLocked.
+ev "Object.defineProperty(Main.sessionMode, 'isLocked', {value: true, configurable: true}); const e=Main.extensionManager.lookup('$U').stateObj; e.disable(); 'ok'"
+sleep 0.4
+ev "delete Main.sessionMode.isLocked; const e=Main.extensionManager.lookup('$U').stateObj; e.enable(); JSON.stringify(e._caffeine.getState())"
+sleep 0.4
+ev "const e=Main.extensionManager.lookup('$U').stateObj; e._caffeine.setManual(false); 'ok'"
+sleep 0.4
 cat $T/sm.log
 kill $SM 2>/dev/null; wait $SM 2>/dev/null || true
 echo "-- no JS errors in the shell log"; grep -c -E "JS ERROR|TypeError|ReferenceError" $LOG

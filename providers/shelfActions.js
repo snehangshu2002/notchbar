@@ -19,11 +19,29 @@ const URI_LIST = 'text/uri-list';
 const GNOME_COPIED = 'x-special/gnome-copied-files';
 const SOURCE = 'shelf';
 const IMAGE_EXT_RE = /\.(png|jpe?g|gif|bmp|tiff?)$/i;
+// Folders are added recursively; two items with the same name get "name (1)" so neither is
+// lost. Exits 1 (and leaves no file) when there was nothing to add.
 const PYTHON_ZIP_SCRIPT =
     'import os,sys,zipfile\n' +
-    'with zipfile.ZipFile(sys.argv[1],"w",zipfile.ZIP_DEFLATED) as z:\n' +
+    'out=sys.argv[1];used=set();n=0\n' +
+    'def uniq(name):\n' +
+    ' b,e=os.path.splitext(name);c=name;i=1\n' +
+    ' while c in used:\n' +
+    '  c="%s (%d)%s"%(b,i,e);i+=1\n' +
+    ' used.add(c);return c\n' +
+    'with zipfile.ZipFile(out,"x",zipfile.ZIP_DEFLATED) as z:\n' +
     ' for p in sys.argv[2:]:\n' +
-    '  if os.path.isfile(p): z.write(p,os.path.basename(p))\n';
+    '  p=os.path.abspath(p);top=uniq(os.path.basename(p) or "item")\n' +
+    '  if os.path.isdir(p):\n' +
+    '   for r,ds,fs in os.walk(p):\n' +
+    '    for f in fs:\n' +
+    '     fp=os.path.join(r,f)\n' +
+    '     if os.path.isfile(fp):\n' +
+    '      z.write(fp,os.path.join(top,os.path.relpath(fp,p)));n+=1\n' +
+    '  elif os.path.isfile(p):\n' +
+    '   z.write(p,top);n+=1\n' +
+    'if not n:\n' +
+    ' os.remove(out);sys.exit(1)\n';
 
 function localPath(uri) {
     if (!isFileUri(uri))
@@ -84,11 +102,14 @@ async function pickWebpDest(srcPath, cancellable, reserved) {
     return null;
 }
 
-function runCheckAsync(argv, flags, cancellable) {
+function runCheckAsync(argv, flags, cancellable, cwd = null) {
     return new Promise((resolve, reject) => {
         let proc;
         try {
-            proc = Gio.Subprocess.new(argv, flags);
+            const launcher = new Gio.SubprocessLauncher({flags});
+            if (cwd)
+                launcher.set_cwd(cwd);
+            proc = launcher.spawnv(argv);
         } catch (e) {
             reject(e);
             return;
@@ -141,14 +162,15 @@ export class ShelfActions {
     constructor(queue) {
         this._queue = queue;
         this._cancellable = new Gio.Cancellable();
+        this._zipReserved = new Set();
         this._gsconnect = false;
         // Watching (not polling) keeps the Send to Phone button in step with the service.
         this._onGsconnectChanged = null;
         this._watchId = Gio.bus_watch_name(Gio.BusType.SESSION, GSC_NAME, Gio.BusNameWatcherFlags.NONE,
             () => this._setGsconnect(true), () => this._setGsconnect(false));
-        this._zipBin = GLib.find_program_in_path('zip')
-            ? 'zip'
-            : (GLib.find_program_in_path('python3') ? 'python3' : null);
+        this._zipBin = GLib.find_program_in_path('python3')
+            ? 'python3'
+            : (GLib.find_program_in_path('zip') ? 'zip' : null);
         this._ocrBin = GLib.find_program_in_path('tesseract') ? 'tesseract' : null;
         this._webpBin = GLib.find_program_in_path('magick')
             ? 'magick'
@@ -319,6 +341,41 @@ export class ShelfActions {
         return Boolean(cancellable && this._cancellable === cancellable && !cancellable.is_cancelled());
     }
 
+    // A name no file has yet: `zip` adds to an existing archive instead of replacing it, so two
+    // quick clicks would otherwise merge into one. _zipReserved covers zips still being written.
+    async _pickZipDest(dir, cancellable) {
+        const stamp = GLib.DateTime.new_now_local().format('%Y%m%d-%H%M%S');
+        for (let i = 0; i < 1000; i++) {
+            const path = GLib.build_filenamev([dir, i === 0 ? `shelf-${stamp}.zip` : `shelf-${stamp}-${i}.zip`]);
+            if (!this._zipReserved.has(path) && !await pathExistsAsync(path, cancellable)) {
+                this._zipReserved.add(path);
+                return path;
+            }
+        }
+        return null;
+    }
+
+    async _writeZip(outPath, paths, cancellable) {
+        const flags = Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE;
+        if (this._zipBin === 'python3')
+            return runCheckAsync(['python3', '-c', PYTHON_ZIP_SCRIPT, outPath, ...paths], flags, cancellable);
+        // zip alone can't rename entries: each item is added from its own folder so folders keep
+        // their structure; a later item with the same name replaces an earlier one.
+        let added = 0;
+        for (const path of paths) {
+            const parent = GLib.path_get_dirname(path);
+            const name = GLib.path_get_basename(path);
+            try {
+                if (await runCheckAsync(['zip', '-q', '-r', outPath, `./${name}`], flags, cancellable, parent))
+                    added++;
+            } catch (e) {
+                if (isCancelled(e))
+                    throw e;
+            }
+        }
+        return added > 0;
+    }
+
     async zipFiles(uris) {
         const cancellable = this._cancellable;
         const paths = (uris ?? []).map(localPath).filter(Boolean);
@@ -327,15 +384,11 @@ export class ShelfActions {
 
         const dir = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD) ||
             GLib.build_filenamev([GLib.get_home_dir(), 'Downloads']);
-        const stamp = GLib.DateTime.new_now_local().format('%Y%m%d-%H%M%S');
-        const outPath = GLib.build_filenamev([dir, `shelf-${stamp}.zip`]);
-        const argv = this._zipBin === 'zip'
-            ? ['zip', '-j', '-q', outPath, ...paths]
-            : ['python3', '-c', PYTHON_ZIP_SCRIPT, outPath, ...paths];
-
+        let outPath = null;
         try {
             await ensureDirAsync(dir, cancellable);
-            const ok = await runCheckAsync(argv, Gio.SubprocessFlags.STDERR_SILENCE, cancellable);
+            outPath = await this._pickZipDest(dir, cancellable);
+            const ok = outPath !== null && await this._writeZip(outPath, paths, cancellable);
             if (!this._isActive(cancellable))
                 return;
             if (ok)
@@ -346,6 +399,9 @@ export class ShelfActions {
             if (isCancelled(e) || !this._isActive(cancellable))
                 return;
             this._alert('package-x-generic-symbolic', 'Could not create archive', '', 'warn');
+        } finally {
+            if (outPath)
+                this._zipReserved.delete(outPath);
         }
     }
 

@@ -82,6 +82,19 @@ export function parseNetDev(text) {
 
 // comm (field 2) may contain spaces and parentheses, so everything is located from the
 // *last* ')'. After it: state is field 3, utime/stime fields 14/15, rss field 24.
+// Processes the user owns whose death ends or breaks the session (names as /proc/<pid>/stat
+// gives them, cut to 15 characters by the kernel). The System tab never offers to kill these.
+const PROTECTED_NAMES = new Set([
+    'systemd', '(sd-pam)', 'gnome-shell', 'Xwayland', 'Xorg', 'dbus-daemon', 'dbus-broker',
+    'dbus-broker-lau', 'pipewire', 'pipewire-pulse', 'wireplumber', 'pulseaudio',
+    'at-spi-bus-laun', 'at-spi2-registr', 'gnome-keyring-d', 'ibus-daemon',
+    'xdg-desktop-por', 'xdg-permission-', 'xdg-document-po', 'mutter-x11-fram',
+]);
+
+export function isProtectedProcess(name) {
+    return PROTECTED_NAMES.has(name) || /^(gsd-|gnome-session)/.test(name ?? '');
+}
+
 export function parseProcStat(text) {
     const open = text.indexOf('(');
     const close = text.lastIndexOf(')');
@@ -302,13 +315,13 @@ export class SysmonProvider {
             return false;
 
         // Re-verify ownership and process name asynchronously to guard against PID reuse
-        // and ensure we never signal PID 1, gnome-shell, or another user's process.
+        // and ensure we never signal PID 1, a session-critical process, or another user's process.
         const [uid, comm] = await Promise.all([
             this._readProcUid(pid),
             this._read(`/proc/${pid}/comm`, true),
         ]);
         if (this._cancellable.is_cancelled() || uid !== this._uid ||
-            comm === null || comm.trim() === 'gnome-shell')
+            comm === null || isProtectedProcess(comm.trim()))
             return false;
 
         return await new Promise(resolve => {
@@ -357,7 +370,7 @@ export class SysmonProvider {
             }
             const numPid = Number(pid);
             const own = p.uid === this._uid && numPid > 1 &&
-                numPid !== this._selfPid && p.name !== 'gnome-shell';
+                numPid !== this._selfPid && !isProtectedProcess(p.name);
             list.push({pid: numPid, name: p.name, cpuPercent: r1(cpu), memBytes: p.memBytes,
                 uid: p.uid, own});
         }

@@ -799,7 +799,7 @@ export default class DynamicIslandExtension extends Extension {
         this._timer = null;
         this._privacy?.destroy();
         this._privacy = null;
-        this._caffeine?.destroy();
+        this._caffeine?.destroy({keepSuspend: Boolean(Main.sessionMode.isLocked)});
         this._caffeine = null;
         this._powerProfile?.destroy();
         this._powerProfile = null;

@@ -38,6 +38,7 @@ export class MediaView {
         this._audioState = null;
         this._pickerOpen = false;
         this._sinkButtons = [];
+        this._sinkSig = null;
         this._artUrl = null;
         this._pollId = 0;
         this._active = false;
@@ -492,6 +493,20 @@ export class MediaView {
                 btn.remove_style_class_name('di-media-mute-active');
         }
 
+        // The mixer reports every stream change (volume, app streams), so only rebuild the
+        // buttons when what they show changed; a click must not land on a destroyed button.
+        const sig = sinks.map(k => `${k.id}\u0000${k.description}\u0000${k.name}\u0000${k.iconName}\u0000${k.isDefault}`).join('\u0001');
+        if (sig !== this._sinkSig) {
+            this._sinkSig = sig;
+            this._rebuildSinks(sinks);
+        }
+
+        this._syncSinkPickerVisibility();
+        if (this._expanded && this.expandedSize[1] !== prevHeight)
+            this._actions.relayout?.();
+    }
+
+    _rebuildSinks(sinks) {
         for (const btn of this._sinkButtons)
             btn.destroy();
         this._sinkButtons = [];
@@ -537,10 +552,6 @@ export class MediaView {
             this._sinkPicker.add_child(btn);
             this._sinkButtons.push(btn);
         }
-
-        this._syncSinkPickerVisibility();
-        if (this._expanded && this.expandedSize[1] !== prevHeight)
-            this._actions.relayout?.();
     }
 
     _syncSinkPickerVisibility() {
