@@ -25,6 +25,7 @@ import {NotifBannerView} from './ui/views/notifBannerView.js';
 import {PromptView} from './ui/views/promptView.js';
 import {DashboardView} from './ui/views/dashboard/dashboardView.js';
 import {MprisProvider} from './providers/mpris.js';
+import {AudioOutputProvider} from './providers/audioOutput.js';
 import {OsdProvider} from './providers/osd.js';
 import {TasksProvider} from './providers/tasks.js';
 import {VoiceProvider} from './providers/voice.js';
@@ -36,6 +37,8 @@ import {RemovableProvider} from './providers/removable.js';
 import {BluetoothProvider} from './providers/bluetooth.js';
 import {TimerProvider} from './providers/timer.js';
 import {PrivacyProvider} from './providers/privacy.js';
+import {PowerProfileProvider} from './providers/powerProfile.js';
+import {CaffeineProvider} from './providers/caffeine.js';
 import {TopBarTweaks} from './tweaks/topBar.js';
 import {TopBarLookTweaks} from './tweaks/topBarLook.js';
 import {QuickSettingsLookTweaks} from './tweaks/quickSettingsLook.js';
@@ -88,20 +91,30 @@ export default class DynamicIslandExtension extends Extension {
                 nextPlayer: () => this._mpris?.nextPlayer(),
                 openDashboard: () => this._openDashboard(),
                 relayout: () => this._applyState(),
+                focusPlayer: bus => this._mpris?.focusPlayer(bus),
+                collapse: () => this._close(),
+                setAudioSink: id => this._audioOutput?.setDefaultSink(id),
+                toggleMute: () => this._audioOutput?.toggleMute(),
             }),
             osd: new OsdView(),
             alert: new AlertView(),
             timer: new TimerView(this._timer.actions),
             notifBanner: new NotifBannerView({
                 activate: id => this._dashboard?.actions.activate(id),
+                invokeAction: (id, index) => this._dashboard?.actions.invokeAction(id, index),
                 dismiss: () => this._queue.remove('notif-banner'),
             }),
             dashboard: new DashboardView({
                 setDetail: on => this._dashboard?.actions.setDetail(on),
                 activate: id => this._dashboard?.actions.activate(id),
+                invokeAction: (id, index) => this._dashboard?.actions.invokeAction(id, index),
                 dismiss: id => this._dashboard?.actions.dismiss(id),
                 clearAll: () => this._dashboard?.actions.clearAll(),
                 setDnd: on => this._dashboard?.actions.setDnd(on),
+                setProcSort: mode => this._dashboard?.actions.setProcSort(mode),
+                killProcess: pid => this._dashboard?.actions.killProcess(pid),
+                setPowerProfile: p => this._powerProfile?.setProfile(p),
+                toggleCaffeine: () => this._caffeine?.toggle(),
                 startTimer: (sec, label) => this._timer?.start(sec, label),
                 toggleTimerPause: () => this._timer?.togglePause(),
                 addTimerMinutes: m => this._timer?.addMinutes(m),
@@ -122,7 +135,10 @@ export default class DynamicIslandExtension extends Extension {
                 completeTodo: extra('completeTodo'),
                 removeTodo: extra('removeTodo'),
             }),
-            task: new TaskView(),
+            task: new TaskView({
+                focusTask: id => this._tasks?.focusTask(id),
+                collapse: () => this._close(),
+            }),
             voice: new VoiceView(),
             prompt: new PromptView({
                 answer: (id, answered, value) => this._prompts?.actions.answer(id, answered, value),
@@ -163,6 +179,8 @@ export default class DynamicIslandExtension extends Extension {
         });
 
         this._mpris = new MprisProvider(this._queue);
+        this._audioOutput = new AudioOutputProvider(state => this._views?.media?.setAudioState(state));
+        this._views.media.setAudioState(this._audioOutput.getSnapshot());
         this._osd = new OsdProvider(this._queue, {
             replace: true,
             canShow: () => this._island.canBeSeen &&
@@ -189,6 +207,10 @@ export default class DynamicIslandExtension extends Extension {
                 (this._displayed()?.priority ?? 0) <= Priority.NOTIFICATION),
         });
         this._privacy = new PrivacyProvider(state => this._onPrivacyChanged(state));
+        this._powerProfile = new PowerProfileProvider(s => this._views?.dashboard?.setPowerProfile(s));
+        this._views.dashboard.setPowerProfile(this._powerProfile.getState());
+        this._caffeine = new CaffeineProvider(this._settings, s => this._views?.dashboard?.setCaffeine(s));
+        this._views.dashboard.setCaffeine(this._caffeine.getState());
         this._shelf = new ShelfBridge({
             queue: this._queue,
             settings: this._settings,
@@ -499,6 +521,7 @@ export default class DynamicIslandExtension extends Extension {
         view?.update(primary.data);
         view?.setActive?.(true);
         this._pushTimerState();
+        this._caffeine?.setTaskRunning(this._queue.all.some(a => a.source === 'tasks' && a.data?.state === 'running'));
         this._updateMirrors();
         this._applyState();
     }
@@ -776,6 +799,10 @@ export default class DynamicIslandExtension extends Extension {
         this._timer = null;
         this._privacy?.destroy();
         this._privacy = null;
+        this._caffeine?.destroy();
+        this._caffeine = null;
+        this._powerProfile?.destroy();
+        this._powerProfile = null;
         this._alertProviders?.forEach(p => p.destroy());
         this._alertProviders = null;
         this._tweaks?.forEach(t => t.destroy());
@@ -792,6 +819,8 @@ export default class DynamicIslandExtension extends Extension {
         this._tasks = null;
         this._osd?.destroy();
         this._osd = null;
+        this._audioOutput?.destroy();
+        this._audioOutput = null;
         this._mpris?.destroy();
         this._mpris = null;
         this._signals?.destroy();

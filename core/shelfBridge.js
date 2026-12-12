@@ -100,8 +100,12 @@ export class ShelfBridge {
             copy: uris => this._actions?.copy(uris),
             saveImage: (bytes, mime, cb) => this._actions ? this._actions.saveImage(bytes, mime, cb) : cb(null),
             sendToPhone: uris => this._actions?.sendToPhone(uris),
+            zipFiles: uris => this._actions?.zipFiles(uris),
+            ocrImage: uri => this._actions?.ocrImage(uri),
+            convertWebp: uris => this._actions?.convertWebp(uris),
         });
         this._actions.onGsconnectChanged = on => this._shelf?.setPhoneAvailable(on);
+        this._shelf?.setAvailableTools?.(this._actions.availableTools);
 
         this._syncDndListeners();
         this._signals.connect(host.settings, 'changed::enable-file-shelf', () => {

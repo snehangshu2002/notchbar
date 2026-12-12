@@ -6,11 +6,10 @@ import {VERTICAL} from '../../core/compat.js';
 const FALLBACK_ICON = 'dialog-information-symbolic';
 
 // Peeks an incoming notification in the island with click-to-activate and dismiss controls.
-// Never logs notification contents. actions: {activate(id), dismiss()}
+// Never logs notification contents. actions: {activate(id), dismiss(), invokeAction(id, index)}
 export class NotifBannerView {
     constructor(actions) {
         this.autoExpand = true;
-        this.expandedSize = [360, 74];
         this.compactSize = [120, 32];
         this.compactActor = null;
 
@@ -19,6 +18,13 @@ export class NotifBannerView {
 
         this.actor = new St.BoxLayout({
             style_class: 'di-notif-banner',
+            ...VERTICAL,
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+
+        const topRow = new St.BoxLayout({
+            style_class: 'di-notif-banner-row',
             x_expand: true,
             y_align: Clutter.ActorAlign.CENTER,
         });
@@ -78,8 +84,20 @@ export class NotifBannerView {
         });
         this._closeBtn.connect('clicked', () => this._actions.dismiss());
 
-        this.actor.add_child(this._mainBtn);
-        this.actor.add_child(this._closeBtn);
+        topRow.add_child(this._mainBtn);
+        topRow.add_child(this._closeBtn);
+        this.actor.add_child(topRow);
+
+        this._actionsRow = new St.BoxLayout({
+            style_class: 'di-notif-actions',
+            x_expand: true,
+            visible: false,
+        });
+        this.actor.add_child(this._actionsRow);
+    }
+
+    get expandedSize() {
+        return this._actionsRow.visible ? [360, 104] : [360, 74];
     }
 
     update(data) {
@@ -96,6 +114,26 @@ export class NotifBannerView {
         this._title.text = data?.title ?? '';
         this._body.text = data?.body ?? '';
         this._body.visible = Boolean(data?.body);
+
+        this._actionsRow.destroy_all_children();
+        const actions = Array.isArray(data?.actions)
+            ? data.actions.filter(a => typeof a?.label === 'string' && a.label.length > 0).slice(0, 3)
+            : [];
+        for (const action of actions) {
+            const btn = new St.Button({
+                style_class: 'di-notif-action-btn',
+                label: action.label,
+            });
+            if (btn.child?.clutter_text)
+                btn.child.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+            btn.connect('clicked', () => {
+                if (this._id !== null)
+                    this._actions.invokeAction?.(this._id, action.index);
+                this._actions.dismiss();
+            });
+            this._actionsRow.add_child(btn);
+        }
+        this._actionsRow.visible = actions.length > 0;
     }
 
     setExpanded(_expanded) {

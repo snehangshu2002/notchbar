@@ -98,6 +98,20 @@ ev "global._sm.setDetail(true); 'ok'" >/dev/null
 sleep 1
 ev "JSON.stringify({net: global._snap.net && [global._snap.net.rxBytesPerSec, global._snap.net.rxHistory.length], topCpu: global._snap.procs?.map(p=>p.cpuPercent)})"
 
+echo "-- Phase 4: uid/own fields, setSort('mem' vs 'cpu'), killProcess safety + disposable sleep"
+ev "const ps=global._snap.procs; JSON.stringify({hasUid:ps.every(p=>typeof p.uid==='number'||p.uid===null), hasOwn:ps.every(p=>typeof p.own==='boolean'), shellOwn:ps.find(p=>p.name==='gnome-shell')?.own ?? false})"
+ev "global._sm.setSort('mem'); 'mem'" >/dev/null; sleep 1
+ev "const m=global._snap.procs.map(p=>p.memBytes); JSON.stringify({memSorted: m.every((v,i)=>i===0||m[i-1]>=v)})"
+ev "global._sm.setSort('cpu'); 'cpu'" >/dev/null; sleep 1
+ev "const c=global._snap.procs.map(p=>p.cpuPercent); JSON.stringify({cpuSorted: c.every((v,i)=>i===0||c[i-1]>=v)})"
+sleep 30 & SPID=$!
+sleep 0.3
+ev "Promise.all([global._sm.killProcess(1), global._sm.killProcess(global._sm._selfPid), global._sm.killProcess($SPID)]).then(r => { global._killRes = JSON.stringify(r); }); 'ok'" >/dev/null
+sleep 0.8
+ev "global._killRes"
+kill -0 $SPID 2>/dev/null && echo "SLEEP STILL ALIVE" || echo "SLEEP TERMINATED"
+wait $SPID 2>/dev/null || true
+
 echo "-- destroy: updates stop, no timers left"
 ev "global._sm.destroy(); global._n1 = global._snaps; JSON.stringify({timer: global._sm._timerId, idle: global._sm._idleId})"
 sleep 4.5

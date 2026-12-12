@@ -2,7 +2,7 @@ import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import {NotificationDestroyedReason, Urgency} from 'resource:///org/gnome/shell/ui/messageTray.js';
+import {Notification, NotificationDestroyedReason, Urgency} from 'resource:///org/gnome/shell/ui/messageTray.js';
 
 const SETTINGS_SCHEMA = 'org.gnome.desktop.notifications';
 const GSCONNECT_APP_ID = 'org.gnome.Shell.Extensions.GSConnect';
@@ -14,6 +14,8 @@ const WATCHED_PROPS = new Set(['title', 'body', 'use-body-markup', 'gicon', 'ico
 // A transient notification is destroyed by GNOME once its banner hides; when the island took
 // the banner we do the same, after about as long as the island peek stays up.
 const TRANSIENT_EXPIRE_MS = 5000;
+const MAX_ACTIONS = 3;
+const MAX_ACTION_LABEL = 40;
 
 const ENTITIES = {amp: '&', lt: '<', gt: '>', quot: '"', apos: "'"};
 
@@ -113,6 +115,8 @@ export class NotificationsProvider {
                 this._schedule();
             }),
             n.connect('destroy', () => this._unwatchNotification(n)));
+        if (n instanceof Notification)
+            rec.ids.push(n.connect('action-added', () => this._schedule()), n.connect('action-removed', () => this._schedule()));
         this._notifs.set(n, rec);
         this._schedule();
         this._emitNewNotification(n, source);
@@ -222,6 +226,18 @@ export class NotificationsProvider {
         this._origShowNotification = null;
     }
 
+    _extractActions(n) {
+        if (!Array.isArray(n?.actions))
+            return [];
+        const actions = [];
+        for (let i = 0; i < n.actions.length && actions.length < MAX_ACTIONS; i++) {
+            const raw = typeof n.actions[i]?.label === 'string' ? n.actions[i].label.trim() : '';
+            if (raw)
+                actions.push({index: i, label: raw.length > MAX_ACTION_LABEL ? `${raw.slice(0, MAX_ACTION_LABEL - 1)}…` : raw});
+        }
+        return actions;
+    }
+
     _formatItem(n, source) {
         const body = n.body ?? '';
         return {
@@ -231,6 +247,7 @@ export class NotificationsProvider {
             body: n.useBodyMarkup ? stripMarkup(body) : body,
             time: n.datetime?.to_unix() ?? 0,
             gicon: n.gicon ?? source?.icon ?? null,
+            actions: this._extractActions(n),
         };
     }
 
@@ -274,6 +291,26 @@ export class NotificationsProvider {
     // Same as clicking it in GNOME's list: emits 'activated' and, unless resident, destroys it.
     activate(id) {
         this._byId.get(id)?.activate();
+    }
+
+    invokeAction(id, index) {
+        const n = this._byId.get(id);
+        const ok = Array.isArray(n?.actions) && Number.isInteger(index) && index >= 0 && index < n.actions.length;
+        const action = ok ? n.actions[index] : null;
+        if (!action)
+            return;
+        try {
+            if (typeof action.callback === 'function')
+                action.callback();
+            else
+                action.activate?.();
+        } catch (e) {
+            console.warn(`notchbar: notification action failed: ${e?.message ?? 'unknown error'}`);
+        }
+        // GNOME 46 ui/messageTray.js: Action.activate() destroys non-resident n (unwatching it);
+        // _byId check avoids double-dispose while still dismissing {label, callback} mocks.
+        if (!n.resident && this._byId.get(id) === n)
+            n.destroy?.(NotificationDestroyedReason.DISMISSED);
     }
 
     dismiss(id) {

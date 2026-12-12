@@ -106,6 +106,14 @@ export class SysmonProvider {
         this._cancellable = new Gio.Cancellable();
         this._decoder = new TextDecoder();
         this._sensors = new SensorReader(path => this._read(path, true));
+        const creds = new Gio.Credentials();
+        this._uid = creds.get_unix_user();
+        try {
+            this._selfPid = creds.get_unix_pid();
+        } catch {
+            this._selfPid = 0;
+        }
+        this._sortBy = 'cpu';
         this._timerId = 0;
         this._idleId = 0;
 
@@ -133,6 +141,19 @@ export class SysmonProvider {
         this._sensors.rearm();
         // The System tab should not sit empty for 2 s. If a sample is running right now it
         // was started in basic mode, so remember to run another one when it finishes.
+        if (this._busy)
+            this._kick = true;
+        else
+            this._scheduleNow();
+    }
+
+    setSort(mode) {
+        const next = mode === 'mem' ? 'mem' : 'cpu';
+        if (next === this._sortBy || this._cancellable.is_cancelled())
+            return;
+        this._sortBy = next;
+        if (!this._detail)
+            return;
         if (this._busy)
             this._kick = true;
         else
@@ -220,7 +241,7 @@ export class SysmonProvider {
     _listPids() {
         return new Promise(resolve => {
             const c = this._cancellable;
-            Gio.File.new_for_path('/proc').enumerate_children_async('standard::name',
+            Gio.File.new_for_path('/proc').enumerate_children_async('standard::name,unix::uid',
                 Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, c, (dir, res) => {
                     let en;
                     try {
@@ -239,8 +260,11 @@ export class SysmonProvider {
                         }
                         for (const info of infos) {
                             const name = info.get_name();
-                            if (/^\d+$/.test(name))
-                                pids.push(name);
+                            if (/^\d+$/.test(name)) {
+                                const uid = info.has_attribute('unix::uid')
+                                    ? info.get_attribute_uint32('unix::uid') : null;
+                                pids.push({pid: name, uid});
+                            }
                         }
                         if (infos.length) {
                             next();
@@ -256,6 +280,55 @@ export class SysmonProvider {
         });
     }
 
+    _readProcUid(pid) {
+        return new Promise(resolve => {
+            Gio.File.new_for_path(`/proc/${pid}`).query_info_async(
+                'unix::uid', Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT,
+                this._cancellable, (file, res) => {
+                    try {
+                        const info = file.query_info_finish(res);
+                        resolve(info.has_attribute('unix::uid')
+                            ? info.get_attribute_uint32('unix::uid') : null);
+                    } catch {
+                        resolve(null);
+                    }
+                });
+        });
+    }
+
+    async killProcess(pid) {
+        if (!Number.isInteger(pid) || pid <= 1 || pid === this._selfPid ||
+            this._cancellable.is_cancelled())
+            return false;
+
+        // Re-verify ownership and process name asynchronously to guard against PID reuse
+        // and ensure we never signal PID 1, gnome-shell, or another user's process.
+        const [uid, comm] = await Promise.all([
+            this._readProcUid(pid),
+            this._read(`/proc/${pid}/comm`, true),
+        ]);
+        if (this._cancellable.is_cancelled() || uid !== this._uid ||
+            comm === null || comm.trim() === 'gnome-shell')
+            return false;
+
+        return await new Promise(resolve => {
+            try {
+                const proc = Gio.Subprocess.new(
+                    ['kill', '-TERM', String(pid)], Gio.SubprocessFlags.NONE);
+                proc.wait_async(null, (p, res) => {
+                    try {
+                        p.wait_finish(res);
+                        resolve(p.get_successful());
+                    } catch {
+                        resolve(false);
+                    }
+                });
+            } catch {
+                resolve(false);
+            }
+        });
+    }
+
     async _readProcs(now) {
         const pids = await this._listPids();
         if (!pids)
@@ -265,12 +338,12 @@ export class SysmonProvider {
             if (this._cancellable.is_cancelled())
                 return null;
             const batch = pids.slice(i, i + BATCH);
-            const texts = await Promise.all(batch.map(p => this._read(`/proc/${p}/stat`, true)));
+            const texts = await Promise.all(batch.map(e => this._read(`/proc/${e.pid}/stat`, true)));
             texts.forEach((text, j) => {
                 // Processes that exit mid-read give null here and are skipped silently.
                 const parsed = text && parseProcStat(text);
                 if (parsed)
-                    cur.set(batch[j], parsed);
+                    cur.set(batch[j].pid, {...parsed, uid: batch[j].uid});
             });
         }
         const dt = this._prevProcs ? (now - this._prevProcsAt) / 1e6 : 0;
@@ -282,11 +355,17 @@ export class SysmonProvider {
                 const before = this._prevProcs.get(pid) ?? 0;
                 cpu = Math.max(0, (p.ticks - before) / (CLK_TCK * dt) * 100);
             }
-            list.push({pid: Number(pid), name: p.name, cpuPercent: r1(cpu), memBytes: p.memBytes});
+            const numPid = Number(pid);
+            const own = p.uid === this._uid && numPid > 1 &&
+                numPid !== this._selfPid && p.name !== 'gnome-shell';
+            list.push({pid: numPid, name: p.name, cpuPercent: r1(cpu), memBytes: p.memBytes,
+                uid: p.uid, own});
         }
         this._prevProcs = new Map([...cur].map(([pid, p]) => [pid, p.ticks]));
         this._prevProcsAt = now;
-        list.sort((a, b) => b.cpuPercent - a.cpuPercent || b.memBytes - a.memBytes);
+        list.sort(this._sortBy === 'mem'
+            ? (a, b) => b.memBytes - a.memBytes || b.cpuPercent - a.cpuPercent
+            : (a, b) => b.cpuPercent - a.cpuPercent || b.memBytes - a.memBytes);
         return list.slice(0, TOP_PROCS);
     }
 

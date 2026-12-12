@@ -221,6 +221,15 @@ export class DashboardView {
         this._timer.update(data);
     }
 
+    setPowerProfile(state) {
+        this._system.setPowerProfile(state);
+    }
+
+    setCaffeine(state) {
+        this._system.setCaffeine(state);
+        this._compact.setCaffeine(Boolean(state?.active));
+    }
+
     // Sideways anywhere, or any direction over the tab bar, moves one tab per swipe or
     // wheel click. Vertical elsewhere goes on to the lists and then the island's swap.
     _onScroll(event, target) {
@@ -305,6 +314,7 @@ export class DashboardView {
         this._strip.destroy();
         this._tray.destroy();
         this._signals.destroy();
+        this._system.destroy?.();
         this._shelf.destroy();
         this._call.destroy();
         this.actor.destroy();

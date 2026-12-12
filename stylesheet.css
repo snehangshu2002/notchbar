@@ -355,6 +355,130 @@
     color: rgba(255, 255, 255, 0.3);
 }
 
+.di-media-focus-btn {
+    border-radius: 12px;
+    padding: 2px 6px 2px 2px;
+    text-align: left;
+    transition-duration: 150ms;
+}
+
+.di-media-focus-btn:hover {
+    background-color: rgba(255, 255, 255, 0.08);
+}
+
+.di-media-focus-btn:active {
+    background-color: rgba(255, 255, 255, 0.14);
+}
+
+.di-media-focus-inner {
+    spacing: 10px;
+}
+
+.di-media-output-btn,
+.di-media-mute-icon-btn {
+    color: rgba(255, 255, 255, 0.65);
+    padding: 4px;
+    border-radius: 999px;
+    transition-duration: 150ms;
+}
+
+.di-media-output-btn:hover,
+.di-media-mute-icon-btn:hover {
+    color: #fff;
+    background-color: rgba(255, 255, 255, 0.14);
+}
+
+.di-media-output-btn:active,
+.di-media-mute-icon-btn:active {
+    background-color: rgba(255, 255, 255, 0.22);
+}
+
+.di-media-output-btn.di-media-output-active,
+.di-media-mute-icon-btn.di-media-mute-active {
+    color: #fff;
+    background-color: rgba(255, 255, 255, 0.18);
+}
+
+.di-media-sinks {
+    spacing: 4px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.di-media-sinks-header {
+    spacing: 8px;
+    padding: 0 2px 2px 2px;
+}
+
+.di-media-sinks-title {
+    color: rgba(255, 255, 255, 0.55);
+    font-size: 10px;
+    font-weight: 700;
+}
+
+.di-media-mute-btn {
+    color: rgba(255, 255, 255, 0.8);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background-color: rgba(255, 255, 255, 0.1);
+    transition-duration: 150ms;
+}
+
+.di-media-mute-btn:hover {
+    color: #fff;
+    background-color: rgba(255, 255, 255, 0.18);
+}
+
+.di-media-mute-btn:active {
+    background-color: rgba(255, 255, 255, 0.25);
+}
+
+.di-media-mute-btn.di-media-mute-active {
+    color: #fff;
+    background-color: rgba(255, 95, 86, 0.28);
+}
+
+.di-media-mute-inner {
+    spacing: 4px;
+}
+
+.di-media-sink-btn {
+    color: rgba(255, 255, 255, 0.78);
+    font-size: 11px;
+    font-weight: 500;
+    padding: 4px 8px;
+    border-radius: 8px;
+    text-align: left;
+    transition-duration: 150ms;
+}
+
+.di-media-sink-btn:hover {
+    color: #fff;
+    background-color: rgba(255, 255, 255, 0.1);
+}
+
+.di-media-sink-btn.di-media-sink-active,
+.di-media-sink-btn:active {
+    color: #fff;
+    font-weight: 600;
+    background-color: rgba(255, 255, 255, 0.16);
+}
+
+.di-media-sink-row {
+    spacing: 7px;
+}
+
+.di-media-sink-icon {
+    color: rgba(255, 255, 255, 0.7);
+}
+
+.di-media-sink-active .di-media-sink-icon,
+.di-media-sink-check {
+    color: #fff;
+}
+
 .di-osd {
     spacing: 10px;
 }
@@ -396,8 +520,39 @@
     font-size: 0.9em;
 }
 
+.di-task-count-badge {
+    font-size: 10px;
+    font-weight: 600;
+    font-feature-settings: "tnum";
+    color: rgba(255, 255, 255, 0.85);
+    background-color: rgba(255, 255, 255, 0.14);
+    border-radius: 999px;
+    padding: 1px 6px;
+}
+
 .di-task {
     spacing: 12px;
+}
+
+.di-task-focus-btn {
+    font-size: 11px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.85);
+    background-color: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 999px;
+    padding: 3px 9px;
+    transition-duration: 150ms;
+}
+
+.di-task-focus-btn:hover {
+    color: #fff;
+    background-color: rgba(255, 255, 255, 0.22);
+    border-color: rgba(255, 255, 255, 0.24);
+}
+
+.di-task-focus-btn:active {
+    background-color: rgba(255, 255, 255, 0.28);
 }
 
 .di-task-info {
@@ -1075,6 +1230,14 @@
     background-color: rgba(255, 255, 255, 0.07);
 }
 
+.di-dash-notif-row {
+    spacing: 2px;
+}
+
+.di-dash-notif-actions {
+    padding: 0 10px 8px 48px;
+}
+
 .di-dash-notif-main {
     border-radius: 14px;
     text-align: left;
@@ -1682,6 +1845,25 @@
     background-color: rgba(48, 209, 88, 0.2);
 }
 
+.di-shelf-search {
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    color: #fff;
+    caret-color: #fff;
+    selection-background-color: rgba(77, 163, 255, 0.5);
+    background-color: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.di-shelf-search:focus {
+    border-color: #4da3ff;
+}
+
+.di-shelf-search StLabel.hint-text {
+    color: rgba(255, 255, 255, 0.45);
+}
+
 /* Prompt: a terminal tool waiting for an answer */
 .di-prompt {
     spacing: 6px;
@@ -1813,6 +1995,36 @@
 /* Notification Banner Peek */
 .di-notif-banner {
     spacing: 4px;
+}
+
+.di-notif-banner-row {
+    spacing: 4px;
+}
+
+.di-notif-actions {
+    spacing: 6px;
+    padding: 0 4px 2px 42px;
+}
+
+.di-notif-action-btn {
+    font-size: 11px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.85);
+    background-color: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 999px;
+    padding: 3px 10px;
+    transition-duration: 150ms;
+}
+
+.di-notif-action-btn:hover {
+    color: #fff;
+    background-color: rgba(255, 255, 255, 0.22);
+    border-color: rgba(255, 255, 255, 0.24);
+}
+
+.di-notif-action-btn:active {
+    background-color: rgba(255, 255, 255, 0.28);
 }
 
 .di-notif-banner-main {
@@ -2356,4 +2568,119 @@
 .di-dash-call-btn-text {
     font-size: 12px;
     font-weight: 600;
+}
+
+/* System Tab Interactivity, Power Profiles & Caffeine */
+.di-dash-proc-head-btn {
+    padding: 0;
+    border-radius: 4px;
+    color: rgba(255, 255, 255, 0.5);
+    font-size: 0.9em;
+    transition-duration: 120ms;
+}
+
+.di-dash-proc-head-btn:hover {
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.di-dash-proc-head-active,
+.di-dash-proc-head-active:hover {
+    color: #fff;
+    font-weight: 600;
+}
+
+.di-dash-proc-kill-slot {
+    min-width: 22px;
+}
+
+.di-dash-proc-kill {
+    padding: 0 5px;
+    min-height: 15px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.65);
+    background-color: rgba(255, 255, 255, 0.08);
+    transition-duration: 120ms;
+}
+
+.di-dash-proc-kill:hover {
+    color: #fff;
+    background-color: rgba(255, 69, 58, 0.35);
+}
+
+.di-dash-proc-kill-confirm,
+.di-dash-proc-kill-confirm:hover {
+    padding: 0 7px;
+    color: #fff;
+    background-color: #ff453a;
+}
+
+.di-dash-sys-controls {
+    spacing: 8px;
+    padding-top: 2px;
+}
+
+.di-dash-power-seg {
+    padding: 2px;
+    border-radius: 999px;
+    spacing: 2px;
+    background-color: rgba(255, 255, 255, 0.07);
+}
+
+.di-dash-power-btn {
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.65);
+    transition-duration: 150ms;
+}
+
+.di-dash-power-btn:hover {
+    color: #fff;
+    background-color: rgba(255, 255, 255, 0.08);
+}
+
+.di-dash-power-active,
+.di-dash-power-active:hover {
+    color: #000;
+    background-color: #fff;
+}
+
+.di-dash-caffeine-btn {
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.72);
+    background-color: rgba(255, 255, 255, 0.08);
+    transition-duration: 150ms;
+}
+
+.di-dash-caffeine-btn:hover {
+    color: #fff;
+    background-color: rgba(255, 255, 255, 0.16);
+}
+
+.di-dash-caffeine-inner {
+    spacing: 4px;
+}
+
+.di-dash-caffeine-label {
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.di-dash-caffeine-active,
+.di-dash-caffeine-active:hover {
+    color: #000;
+    background-color: #ff9f0a;
+}
+
+.di-dash-caffeine-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 999px;
+    background-color: #ff9f0a;
 }

@@ -35,6 +35,7 @@ ev "String(Object.hasOwn(Main.messageTray, '_showNotification'))"
 echo "-- 1: peek on + island visible: island peeks, no GNOME banner, item listed, acknowledged"
 notify $APP b1 "first" "body one"
 ev "$peek"; ev "$tray"; sleep 0.3; ev "$listed"
+ev "$X JSON.stringify({noActSize: e._views.notifBanner.expandedSize, rowVis: e._views.notifBanner._actionsRow.visible})"
 ev "String(Main.messageTray.getSources().flatMap(s=>s.notifications).find(n=>n.title==='first')?.acknowledged)"
 
 echo "-- 1b: a second one right after is also taken (tray not stuck)"
@@ -89,6 +90,27 @@ done
 notify $GSC g1 "phone" "hello"
 ev "$tray"; waitHidden
 
+echo "-- 2f: notification action buttons in banner & dashboard (no double activate)"
+ev "import('resource:///org/gnome/shell/ui/messageTray.js').then(MT => {
+  global._bAct = []; global._bActivated = 0;
+  const s = new MT.Source({title: 'ActApp'}); Main.messageTray.add(s); global._bSrc = s;
+  const n = new MT.Notification({source: s, title: 'act-banner', body: 'act-body', resident: true});
+  n.connect('activated', () => global._bActivated++);
+  n.addAction('Approve', () => global._bAct.push('approve'));
+  n.addAction('Decline', () => global._bAct.push('decline'));
+  s.addNotification(n);
+}); 'sent'"
+sleep 0.8
+ev "$X const b=e._views.notifBanner; JSON.stringify({size:b.expandedSize, h:Math.round(e._island.height), rowVis:b._actionsRow.visible, btns:b._actionsRow.get_children().map(c=>c.label)})"
+ev "$X e._views.notifBanner._actionsRow.get_child_at_index(1).emit('clicked', 1); 'clicked-banner'"
+sleep 0.4
+ev "$X JSON.stringify({calls:global._bAct, activated:global._bActivated, peekAfter:e._queue.all.filter(a=>a.id==='notif-banner').length})"
+ev "$X const list=e._views.dashboard._notifications._list; const card=list.get_children().find(c=>c.get_children().length===2); const btns=card.get_child_at_index(1).get_children(); global._dLabels=btns.map(b=>b.label); btns[0].emit('clicked', 1); 'clicked-dash'"
+sleep 0.4
+ev "JSON.stringify({dashLabels:global._dLabels, calls:global._bAct, activated:global._bActivated})"
+ev "global._bSrc.destroy(); 'cleaned-src'"
+sleep 0.3
+
 echo "-- 3: disable restores _showNotification (prototype method again)"
 gnome-extensions disable $U; sleep 0.5
 ev "JSON.stringify([Object.hasOwn(Main.messageTray, '_showNotification'), Main.messageTray._showNotification === Object.getPrototypeOf(Main.messageTray)._showNotification])"
@@ -136,4 +158,4 @@ ev "JSON.stringify({ind: global._diInd.container.get_parent()===Main.panel._righ
 ev "global._diInd.destroy(); delete global._diInd; 'cleaned'"
 gnome-extensions enable $U; wait_active; sleep 0.5
 echo "-- no notification bodies in the log"
-grep -c "body one\|body two\|body five\|screenshot captured\|body urgent" "$LOG" || true
+grep -c "body one\|body two\|body five\|screenshot captured\|body urgent\|act-body\|Approve\|Decline" "$LOG" || true

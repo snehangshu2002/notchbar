@@ -46,7 +46,7 @@ globalThis.__holder = (actor, w, h, x, y, cls) => {
 };
 import('file://' + Main.extensionManager.lookup('notchbar@snehangshu2002.github.io').path + '/ui/views/dashboard/dashboardView.js').then(m => {
   const a = globalThis.__calls;
-  const acts = {setDetail: on => a.push('detail:' + on), activate: id => a.push('activate:' + id), dismiss: id => a.push('dismiss:' + id), clearAll: () => a.push('clearAll'), setDnd: on => a.push('dnd:' + on)};
+  const acts = {setDetail: on => a.push('detail:' + on), activate: id => a.push('activate:' + id), dismiss: id => a.push('dismiss:' + id), clearAll: () => a.push('clearAll'), setDnd: on => a.push('dnd:' + on), setProcSort: mode => a.push('sort:' + mode), killProcess: pid => a.push('kill:' + pid), setPowerProfile: p => a.push('power:' + p), toggleCaffeine: () => a.push('caffeine')};
   const v = new m.DashboardView(acts); globalThis.__v = v; globalThis.__chrome = [];
   globalThis.__chrome.push(...__holder(v.compactActor, v.compactSize[0], v.compactSize[1], 100, 20));
   globalThis.__chrome.push(...__holder(v.actor, v.expandedSize[0], v.expandedSize[1], 100, 100, 'expanded'));
@@ -86,7 +86,7 @@ echo "-- Notifications tab (click via emit)"
 ev "globalThis.__v.update(__data()); 'ok'" >/dev/null
 ev "const v=globalThis.__v; v._tabButtons.notifications.emit('clicked', 1); 'ok'" >/dev/null; sleep 0.5
 shot notifications 80 80 600 370; ev "$state"
-ev "const v=globalThis.__v; const rows=v._notifications._list.get_children(); rows[1].get_child_at_index(0).emit('clicked',1); rows[0].get_child_at_index(1).emit('clicked',1); v._notifications._clear.emit('clicked',1); v._notifications._dnd.emit('clicked',1); globalThis.__calls.join(',')"
+ev "const v=globalThis.__v; const rows=v._notifications._list.get_children(); rows[1].get_child_at_index(0).get_child_at_index(0).emit('clicked',1); rows[0].get_child_at_index(0).get_child_at_index(1).emit('clicked',1); v._notifications._clear.emit('clicked',1); v._notifications._dnd.emit('clicked',1); globalThis.__calls.join(',')"
 echo "-- DND on and empty state"
 ev "const d=__data(); d.notifications={dnd:true, items:[]}; globalThis.__v.update(d); 'ok'" >/dev/null; sleep 0.3
 shot notifications-empty 80 80 600 370; ev "$state"
@@ -116,9 +116,38 @@ ev "const v=globalThis.__v; const before=v._tabButtons.reminders.visible; v.setT
 sleep 0.3; shot reminders 80 80 600 370
 ev "const v=globalThis.__v; v._reminders._rows.get(1).get_child_at_index(0).emit('clicked',1); JSON.stringify({leaving:[...v._reminders._leaving]})"
 ev "const v=globalThis.__v; v.setTabEnabled('reminders', false); v.setTodos([]); v._showTab('system'); v._tab"
+echo "-- Phase 4: SystemTab sort headers, 2-click kill confirm, power profile pill, caffeine dot"
+ev "globalThis.__calls.length = 0; const v=globalThis.__v; const s=v._system; const d=__data(); d.sysmon.procs=[{pid:1,name:'systemd',cpuPercent:1.0,memBytes:100e6,own:false},{pid:10,name:'gnome-shell',cpuPercent:12.4,memBytes:410e6,own:false},{pid:4242,name:'my-worker',cpuPercent:5.0,memBytes:200e6,own:true},{pid:2,name:'firefox',cpuPercent:9.1,memBytes:1800e6,own:false}]; v.update(d); const initHead=[s._cpuHead.label, s._memHead.label, s._procs[0].name.text]; s._memHead.emit('clicked',1); const afterMem=[s._cpuHead.label, s._memHead.label, s._procs[0].name.text]; s._cpuHead.emit('clicked',1); const afterCpu=[s._cpuHead.label, s._memHead.label, s._procs[0].name.text]; JSON.stringify({initHead, afterMem, afterCpu, calls:globalThis.__calls.join(',')})"
+ev "globalThis.__calls.length = 0; const s=globalThis.__v._system; const rShell=s._procs.find(e=>e.proc?.pid===10); const rOwn=s._procs.find(e=>e.proc?.pid===4242); rShell.row.hover=true; s._syncKillRow(rShell); const shellVis=rShell.kill.visible; rOwn.row.hover=true; s._syncKillRow(rOwn); const ownVis=rOwn.kill.visible; const l1=rOwn.kill.label; rOwn.kill.emit('clicked',1); const armed=[rOwn.kill.label, rOwn.kill.has_style_class_name('di-dash-proc-kill-confirm')]; rOwn.kill.emit('clicked',1); JSON.stringify({shellVis, ownVis, l1, armed, afterSecondClick:rOwn.kill.label, calls:globalThis.__calls.join(',')})"
+ev "globalThis.__calls.length = 0; const v=globalThis.__v; const s=v._system; v.setPowerProfile({available:false,activeProfile:null,profiles:[]}); const hidden=s._powerBox.visible; v.setPowerProfile({available:true,activeProfile:'balanced',profiles:['power-saver','balanced','performance']}); const shown=s._powerBox.visible; const balActive=s._powerBtns.get('balanced').has_style_class_name('di-dash-power-active'); s._powerBtns.get('performance').emit('clicked',1); v.setCaffeine({active:false}); const dotOff=v._compact._caffeineDot.visible; v.setCaffeine({active:true,manual:true,autoTask:false}); const dotOn=v._compact._caffeineDot.visible; const btnOn=s._caffeineBtn.has_style_class_name('di-dash-caffeine-active'); s._caffeineBtn.emit('clicked',1); JSON.stringify({hidden, shown, balActive, dotOff, dotOn, btnOn, calls:globalThis.__calls.join(',')})"
 echo "-- destroy: no actors left, detail released"
 ev "globalThis.__calls.length = 0; 'ok'" >/dev/null
 ev "const v=globalThis.__v; v.destroy(); v.destroy(); __chrome.forEach(a=>a.destroy()); JSON.stringify({calls:globalThis.__calls.join(','), actorGone:!v.actor.get_stage?.() })"
 ev "JSON.stringify(Main.layoutManager.uiGroup.get_children().filter(a=>a.style_class?.startsWith('di-')).length)"
 sleep 0.5
+echo "-- Phase 4: live CaffeineProvider task inhibit + disable uninhibit"
+python3 - <<'PY' > $T/sm.log 2>&1 & SM=$!
+from gi.repository import Gio, GLib
+XML = '<node><interface name="org.gnome.SessionManager"><method name="Inhibit"><arg type="s" direction="in"/><arg type="u" direction="in"/><arg type="s" direction="in"/><arg type="u" direction="in"/><arg type="u" direction="out"/></method><method name="Uninhibit"><arg type="u" direction="in"/></method></interface></node>'
+node = Gio.DBusNodeInfo.new_for_xml(XML)
+def call(conn, sender, path, iface, name, params, inv):
+    if name == 'Inhibit':
+        print('SM INHIBIT', params.unpack(), flush=True)
+        inv.return_value(GLib.Variant('(u)', (77,)))
+    elif name == 'Uninhibit':
+        print('SM UNINHIBIT', params.unpack(), flush=True)
+        inv.return_value(None)
+Gio.bus_own_name(Gio.BusType.SESSION, 'org.gnome.SessionManager', Gio.BusNameOwnerFlags.NONE,
+                 lambda c, n: c.register_object('/org/gnome/SessionManager', node.interfaces[0], call, None, None),
+                 None, None)
+GLib.MainLoop().run()
+PY
+sleep 0.6
+ev "const e=Main.extensionManager.lookup('$U').stateObj; e._settings.set_boolean('caffeine-during-tasks', true); 'ok'"
+gdbus call --session -d io.github.snehangshu2002.DynamicIsland -o /io/github/snehangshu2002/DynamicIsland/Tasks -m io.github.snehangshu2002.DynamicIsland.Tasks.Start caf1 "long build" >/dev/null
+sleep 0.6
+ev "const e=Main.extensionManager.lookup('$U').stateObj; JSON.stringify({caf:e._caffeine.getState(), dot:e._views.dashboard._compact._caffeineDot.visible})"
+gnome-extensions disable $U; sleep 0.6
+cat $T/sm.log
+kill $SM 2>/dev/null; wait $SM 2>/dev/null || true
 echo "-- no JS errors in the shell log"; grep -c -E "JS ERROR|TypeError|ReferenceError" $LOG

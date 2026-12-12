@@ -26,15 +26,18 @@ function escapeCssUrl(url) {
 
 // Now-playing view. Talks only to the `actions` callbacks it is given, never to D-Bus.
 // actions: {playPause(bus), next(bus), previous(bus), getPosition(bus, cb),
-//           setPosition(bus, trackId, posUs), nextPlayer(), openDashboard(), relayout()}
+//           setPosition(bus, trackId, posUs), nextPlayer(), openDashboard(), relayout(),
+//           focusPlayer(bus), collapse(), setAudioSink(id), toggleMute()}
 export class MediaView {
     constructor(actions) {
-        this.expandedSize = [340, 136];
         this.compactSize = [132, 32];
         this.badgeSize = [34, 34];
 
         this._actions = actions;
         this._data = null;
+        this._audioState = null;
+        this._pickerOpen = false;
+        this._sinkButtons = [];
         this._artUrl = null;
         this._pollId = 0;
         this._active = false;
@@ -48,6 +51,13 @@ export class MediaView {
         this._buildCompact();
         this._buildBadge();
         this._buildExpanded();
+    }
+
+    get expandedSize() {
+        const sinks = this._audioState?.sinks ?? [];
+        if (this._pickerOpen && sinks.length > 1)
+            return [340, 136 + 34 + Math.min(4, sinks.length) * 28];
+        return [340, 136];
     }
 
     // Media is ambient: it sits compact in the pill and opens on click, except for a short
@@ -115,8 +125,13 @@ export class MediaView {
         this.actor = new St.BoxLayout({style_class: 'di-media', ...VERTICAL, x_expand: true, y_expand: true});
 
         const header = new St.BoxLayout({style_class: 'di-media-header', y_align: Clutter.ActorAlign.CENTER});
+        const focusContent = new St.BoxLayout({
+            style_class: 'di-media-focus-inner',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
         [this._art, this._artFallback] = this._makeArtBox('di-media-art', EXPANDED_ART_SIZE, 24);
-        header.add_child(this._art);
+        focusContent.add_child(this._art);
 
         const info = new St.BoxLayout({
             style_class: 'di-media-info',
@@ -130,12 +145,48 @@ export class MediaView {
         this._artist.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         info.add_child(this._title);
         info.add_child(this._artist);
-        header.add_child(info);
+        focusContent.add_child(info);
+
+        this._focusButton = new St.Button({
+            style_class: 'di-media-focus-btn',
+            child: focusContent,
+            can_focus: false,
+            x_expand: true,
+            x_align: Clutter.ActorAlign.FILL,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._focusButton.connect('clicked', () => {
+            this._actions.focusPlayer?.(this._data?.busName);
+            this._actions.collapse?.();
+        });
+        header.add_child(this._focusButton);
 
         const corner = new St.BoxLayout({style_class: 'di-media-corner', y_align: Clutter.ActorAlign.START});
         this._expandedViz = new AudioVisualizer();
         this._playerButton = new St.Button({style_class: 'di-media-player', visible: false, y_align: Clutter.ActorAlign.CENTER});
         this._playerButton.connect('clicked', () => this._actions.nextPlayer());
+        this._muteHeaderBtn = new St.Button({
+            style_class: 'di-media-mute-icon-btn',
+            child: new St.Icon({icon_name: 'audio-volume-high-symbolic', icon_size: 14}),
+            can_focus: false,
+            visible: false,
+            accessible_name: 'Toggle mute',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._muteHeaderBtn.connect('clicked', () => this._actions.toggleMute?.());
+        this._outputButton = new St.Button({
+            style_class: 'di-media-output-btn',
+            child: new St.Icon({icon_name: 'audio-speakers-symbolic', icon_size: 14}),
+            can_focus: false,
+            visible: false,
+            accessible_name: 'Audio output',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._outputButton.connect('clicked', () => {
+            this._pickerOpen = !this._pickerOpen;
+            this._syncSinkPickerVisibility();
+            this._actions.relayout?.();
+        });
         this._dashButton = new St.Button({
             style_class: 'di-media-dash-btn',
             child: new St.Icon({icon_name: 'view-grid-symbolic', icon_size: 14}),
@@ -144,6 +195,8 @@ export class MediaView {
         this._dashButton.connect('clicked', () => this._actions.openDashboard());
         corner.add_child(this._expandedViz);
         corner.add_child(this._playerButton);
+        corner.add_child(this._muteHeaderBtn);
+        corner.add_child(this._outputButton);
         corner.add_child(this._dashButton);
         header.add_child(corner);
         this.actor.add_child(header);
@@ -185,6 +238,50 @@ export class MediaView {
         this._nextButton = this._makeButton('media-skip-forward-symbolic', bus => this._actions.next(bus));
         [this._prevButton, this._playButton, this._nextButton].forEach(b => controls.add_child(b));
         this.actor.add_child(controls);
+
+        this._sinkPicker = new St.BoxLayout({
+            style_class: 'di-media-sinks',
+            ...VERTICAL,
+            visible: false,
+            x_expand: true,
+        });
+        const sinkHeader = new St.BoxLayout({
+            style_class: 'di-media-sinks-header',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        const sinkTitle = new St.Label({
+            style_class: 'di-media-sinks-title',
+            text: 'Audio Output',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        const muteBox = new St.BoxLayout({
+            style_class: 'di-media-mute-inner',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._muteIcon = new St.Icon({
+            icon_name: 'audio-volume-high-symbolic',
+            icon_size: 13,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._muteLabel = new St.Label({
+            text: 'Mute',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        muteBox.add_child(this._muteIcon);
+        muteBox.add_child(this._muteLabel);
+        this._muteButton = new St.Button({
+            style_class: 'di-media-mute-btn',
+            child: muteBox,
+            can_focus: false,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._muteButton.connect('clicked', () => this._actions.toggleMute?.());
+        sinkHeader.add_child(sinkTitle);
+        sinkHeader.add_child(this._muteButton);
+        this._sinkPicker.add_child(sinkHeader);
+        this.actor.add_child(this._sinkPicker);
     }
 
     _wireSeekBar() {
@@ -366,11 +463,106 @@ export class MediaView {
         this._syncVisualizers();
     }
 
+    setAudioState(state) {
+        const prevHeight = this.expandedSize[1];
+        this._audioState = state ?? null;
+        const sinks = this._audioState?.sinks ?? [];
+        const hasSinks = sinks.length >= 1;
+        const hasMultiple = sinks.length > 1;
+
+        this._outputButton.visible = hasMultiple;
+        const defaultSink = sinks.find(s => s.isDefault)
+            ?? sinks.find(s => s.id === this._audioState?.defaultSinkId)
+            ?? null;
+        const sinkHint = `${defaultSink?.iconName ?? ''} ${defaultSink?.name ?? ''} ${defaultSink?.description ?? ''}`;
+        this._outputButton.child.icon_name = /headphone|headset/i.test(sinkHint)
+            ? 'audio-headphones-symbolic'
+            : 'audio-speakers-symbolic';
+
+        const muted = Boolean(this._audioState?.muted ?? defaultSink?.isMuted);
+        const muteIcon = muted ? 'audio-volume-muted-symbolic' : 'audio-volume-high-symbolic';
+        this._muteIcon.icon_name = muteIcon;
+        this._muteLabel.text = muted ? 'Muted' : 'Mute';
+        this._muteHeaderBtn.child.icon_name = muteIcon;
+        this._muteHeaderBtn.visible = hasSinks;
+        for (const btn of [this._muteButton, this._muteHeaderBtn]) {
+            if (muted)
+                btn.add_style_class_name('di-media-mute-active');
+            else
+                btn.remove_style_class_name('di-media-mute-active');
+        }
+
+        for (const btn of this._sinkButtons)
+            btn.destroy();
+        this._sinkButtons = [];
+
+        for (const sink of sinks) {
+            const row = new St.BoxLayout({
+                style_class: 'di-media-sink-row',
+                x_expand: true,
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            row.add_child(new St.Icon({
+                style_class: 'di-media-sink-icon',
+                icon_name: sink.iconName || 'audio-speakers-symbolic',
+                icon_size: 13,
+                y_align: Clutter.ActorAlign.CENTER,
+            }));
+            const label = new St.Label({
+                style_class: 'di-media-sink-label',
+                text: sink.description || sink.name || 'Output',
+                x_expand: true,
+                y_align: Clutter.ActorAlign.CENTER,
+            });
+            label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+            row.add_child(label);
+            if (sink.isDefault) {
+                row.add_child(new St.Icon({
+                    style_class: 'di-media-sink-check',
+                    icon_name: 'object-select-symbolic',
+                    icon_size: 12,
+                    y_align: Clutter.ActorAlign.CENTER,
+                }));
+            }
+            const btn = new St.Button({
+                style_class: sink.isDefault ? 'di-media-sink-btn di-media-sink-active' : 'di-media-sink-btn',
+                child: row,
+                can_focus: false,
+                x_expand: true,
+                x_align: Clutter.ActorAlign.FILL,
+            });
+            if (sink.isDefault)
+                btn.add_style_pseudo_class('active');
+            btn.connect('clicked', () => this._actions.setAudioSink?.(sink.id));
+            this._sinkPicker.add_child(btn);
+            this._sinkButtons.push(btn);
+        }
+
+        this._syncSinkPickerVisibility();
+        if (this._expanded && this.expandedSize[1] !== prevHeight)
+            this._actions.relayout?.();
+    }
+
+    _syncSinkPickerVisibility() {
+        const canPick = (this._audioState?.sinks?.length ?? 0) > 1;
+        if (!canPick)
+            this._pickerOpen = false;
+        const show = this._pickerOpen && canPick;
+        this._sinkPicker.visible = show;
+        if (show)
+            this._outputButton.add_style_class_name('di-media-output-active');
+        else
+            this._outputButton.remove_style_class_name('di-media-output-active');
+    }
+
     // Position is only polled while the details are on screen.
     setExpanded(expanded) {
         this._expanded = Boolean(expanded);
-        if (!expanded)
+        if (!expanded) {
             this._seeking = false;
+            this._pickerOpen = false;
+            this._syncSinkPickerVisibility();
+        }
         if (expanded && !this._pollId) {
             this._pollId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
                 this._refreshPosition();

@@ -50,6 +50,7 @@ export default class DynamicIslandPrefs extends ExtensionPreferences {
         addSwitch(behaviour, 'notification-peek', 'Notification banner peek', 'Briefly expand incoming notifications inside the island');
         addSwitch(behaviour, 'scroll-volume', 'Scroll wheel volume', 'Adjust volume by scrolling on the collapsed island or media card');
         addSpin(behaviour, 'task-threshold-sec', 'Task alert threshold', 'Seconds a command must run before it is tracked', 3600, 1);
+        addSwitch(behaviour, 'caffeine-during-tasks', 'Keep awake during tasks', 'Inhibit idle and sleep while a developer task is running');
         addSpin(behaviour, 'otp-clipboard-clear-sec', 'Clear OTP from clipboard', 'Seconds; 0 keeps it', 600);
 
         addSwitch(alerts, 'alert-bluetooth', 'Bluetooth devices', 'AirPods-style popup when devices connect or disconnect');

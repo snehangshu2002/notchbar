@@ -69,6 +69,34 @@ b0=$(ev "$cnt"); ev "const MT=global._MT; for (let i=0;i<5;i++) global._src.addN
 sleep 0.5; b1=$(ev "$cnt")
 echo "calls before: $b0  after: $b1"; ev "JSON.stringify(global._s.items.map(i=>i.title))"
 
+echo "-- actions: extraction (max 3), action-added/removed, invokeAction (resident vs non-resident)"
+ev "const MT=global._MT; global._actLog=[]; global._activated=0;
+const nr=new MT.Notification({source:global._src, title:'act-res', body:'action-body', resident:true});
+nr.connect('activated', ()=>global._activated++);
+nr.addAction('  First  ', ()=>global._actLog.push('first'));
+nr.addAction('Second', ()=>global._actLog.push('second'));
+nr.addAction('Third-long-' + 'x'.repeat(40), ()=>global._actLog.push('third'));
+nr.addAction('Fourth', ()=>global._actLog.push('fourth'));
+global._actRes=nr; global._src.addNotification(nr);
+const nn=new MT.Notification({source:global._src, title:'act-nonres', body:'action-body-2', resident:false});
+nn.addAction('OneShot', ()=>global._actLog.push('oneshot'));
+nn.addAction('Throws', ()=>{ throw new Error('boom'); });
+global._src.addNotification(nn); 'ok'"
+sleep 0.5
+ev "const it=$P.snapshot().items.find(i=>i.title==='act-res'); JSON.stringify({len:it.actions.length, labels:it.actions.map(a=>a.label), idx:it.actions.map(a=>a.index), thirdLen:it.actions[2].label.length})"
+ev "const idR=$P.snapshot().items.find(i=>i.title==='act-res').id; $P.invokeAction(idR, 1); $P.invokeAction(idR, -1); $P.invokeAction(idR, 99); 'ok'"
+sleep 0.3
+ev "JSON.stringify({log:global._actLog, resStillThere:!!$P.snapshot().items.find(i=>i.title==='act-res'), activated:global._activated})"
+ev "const idN=$P.snapshot().items.find(i=>i.title==='act-nonres').id; $P.invokeAction(idN, 0); 'ok'"
+sleep 0.3
+ev "JSON.stringify({log:global._actLog, nonResGone:!$P.snapshot().items.find(i=>i.title==='act-nonres')})"
+ev "const idN2=new global._MT.Notification({source:global._src, title:'act-err', body:'x', resident:true}); idN2.addAction('Boom', ()=>{ throw new Error('action-err'); }); global._src.addNotification(idN2); 'ok'"
+sleep 0.4
+ev "$P.invokeAction($P.snapshot().items.find(i=>i.title==='act-err').id, 0); 'err-ok'"
+ev "global._actRes.clearActions(); 'cleared'"
+sleep 0.4
+ev "JSON.stringify({afterClear: $P.snapshot().items.find(i=>i.title==='act-res').actions.length})"
+
 echo "-- destroy disconnects"
 ev "$P.destroy(); global._n0 = global._n; 'destroyed'"
 notify $APP a9 "after-destroy" "x"
@@ -78,4 +106,4 @@ echo "counter unchanged:"; ev "String(global._n === global._n0)"
 echo "-- construct/destroy cycle again, no errors"
 ev "import('file://' + Main.extensionManager.lookup('notchbar@snehangshu2002.github.io').path + '/providers/notifications.js').then(m => { for (let i=0;i<3;i++) new m.NotificationsProvider({onUpdate(){}}).destroy(); global._cyc = 'done'; }); 'ok'"
 sleep 0.5; ev "global._cyc"
-echo "-- notification text never in the log"; grep -c -E "pre-existing|body two|burst|resident-one" $LOG
+echo "-- notification text never in the log"; grep -c -E "pre-existing|body two|burst|resident-one|action-body|OneShot|Fourth" $LOG

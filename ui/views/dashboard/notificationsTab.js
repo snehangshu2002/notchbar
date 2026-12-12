@@ -120,7 +120,12 @@ export class NotificationsTab {
             this._setDnd(dnd, this._signature !== null);
 
         const items = snapshot?.items ?? [];
-        const signature = items.map(i => `${i.id}\u0000${i.app}\u0000${i.title}\u0000${i.body}`).join('\u0001');
+        const signature = items.map(i => {
+            const acts = Array.isArray(i.actions)
+                ? i.actions.map(a => `${a.index}\u0003${a.label}`).join('\u0002')
+                : '';
+            return `${i.id}\u0000${i.app}\u0000${i.title}\u0000${i.body}\u0000${acts}`;
+        }).join('\u0001');
         if (signature !== this._signature) {
             this._signature = signature;
             this._rebuild(items);
@@ -149,7 +154,8 @@ export class NotificationsTab {
     }
 
     _buildItem(item) {
-        const row = new St.BoxLayout({style_class: 'di-dash-notif', x_expand: true});
+        const card = new St.BoxLayout({style_class: 'di-dash-notif', ...VERTICAL, x_expand: true});
+        const row = new St.BoxLayout({style_class: 'di-dash-notif-row', x_expand: true});
 
         const main = new St.Button({style_class: 'di-dash-notif-main', x_expand: true});
         const content = new St.BoxLayout({style_class: 'di-dash-notif-content', x_expand: true});
@@ -192,7 +198,30 @@ export class NotificationsTab {
 
         row.add_child(main);
         row.add_child(close);
+        card.add_child(row);
+
+        const actions = Array.isArray(item.actions)
+            ? item.actions.filter(a => typeof a?.label === 'string' && a.label.length > 0).slice(0, 3)
+            : [];
+        if (actions.length > 0) {
+            const actionsRow = new St.BoxLayout({
+                style_class: 'di-notif-actions di-dash-notif-actions',
+                x_expand: true,
+            });
+            for (const action of actions) {
+                const btn = new St.Button({
+                    style_class: 'di-notif-action-btn',
+                    label: action.label,
+                });
+                if (btn.child?.clutter_text)
+                    btn.child.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+                btn.connect('clicked', () => this._actions.invokeAction?.(item.id, action.index));
+                actionsRow.add_child(btn);
+            }
+            card.add_child(actionsRow);
+        }
+
         this._ages.push({actor: age, app: item.app, time: item.time});
-        return row;
+        return card;
     }
 }

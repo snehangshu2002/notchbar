@@ -14,8 +14,10 @@ const SPINNER_SIZE = 16;
 
 // Developer task: running (compact spinner + elapsed, click for details) or finished
 // (auto-expanding success/failure flash). Data only; no D-Bus.
+// actions: {focusTask(id), collapse()}
 export class TaskView {
-    constructor() {
+    constructor(actions = {}) {
+        this._actions = actions;
         this._data = null;
         this._tickId = 0;
         this._active = false;
@@ -40,7 +42,7 @@ export class TaskView {
     }
 
     get compactSize() {
-        return [150, 32];
+        return this._running && (this._data?.runningCount ?? 0) > 1 ? [168, 32] : [150, 32];
     }
 
     _buildCompact() {
@@ -53,8 +55,14 @@ export class TaskView {
             x_align: Clutter.ActorAlign.END,
             y_align: Clutter.ActorAlign.CENTER,
         });
+        this._compactBadge = new St.Label({
+            style_class: 'di-task-count-badge',
+            y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
+        });
         this.compactActor.add_child(this._compactSpinner);
         this.compactActor.add_child(this._compactElapsed);
+        this.compactActor.add_child(this._compactBadge);
     }
 
     _buildBadge() {
@@ -88,11 +96,36 @@ export class TaskView {
         info.add_child(this._detail);
         info.add_child(this._bar);
         this.actor.add_child(info);
+
+        this._focusBtn = new St.Button({
+            style_class: 'di-task-focus-btn',
+            label: 'Focus',
+            can_focus: false,
+            visible: false,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._focusBtn.connect('clicked', () => {
+            if (!this._data)
+                return;
+            this._actions.focusTask?.(this._data.id);
+            this._actions.collapse?.();
+        });
+        this.actor.add_child(this._focusBtn);
     }
 
     update(data) {
         this._data = data;
         this._command.text = data.command || data.id;
+
+        const extra = this._running ? Math.max(0, (data.runningCount ?? 0) - 1) : 0;
+        this._compactBadge.visible = extra > 0;
+        if (extra > 0)
+            this._compactBadge.text = `+${extra}`;
+
+        const canFocus = Boolean(data.canFocus);
+        this._focusBtn.visible = canFocus;
+        if (canFocus)
+            this._focusBtn.label = data.terminal || 'Focus';
 
         const failed = data.state === 'failure';
         this.actor.remove_style_class_name('di-task-success');

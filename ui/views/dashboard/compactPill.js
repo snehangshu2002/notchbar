@@ -24,6 +24,11 @@ export class CompactPill {
         this.mascot = new MascotBot({onClick: onMascotClick});
         this._date = label('', 'di-dash-compact-date');
         this._time = label('', 'di-dash-compact-time', {x_expand: true});
+        this._caffeineDot = new St.Widget({
+            style_class: 'di-dash-caffeine-dot',
+            visible: false,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
         this._cpuText = label(NO_VALUE, 'di-dash-compact-value');
         this._ramText = label(NO_VALUE, 'di-dash-compact-value');
         this._cpu = this._stat('cpu', this._cpuText);
@@ -31,6 +36,7 @@ export class CompactPill {
         this.actor.add_child(this.mascot.actor);
         this.actor.add_child(this._date);
         this.actor.add_child(this._time);
+        this.actor.add_child(this._caffeineDot);
         this.actor.add_child(this._cpu);
         this.actor.add_child(this._ram);
         this._sync();
@@ -66,6 +72,10 @@ export class CompactPill {
         this._cpu.visible = stats;
         this._ram.visible = stats;
         this._date.visible = this._layout === 'with-date';
+    }
+
+    setCaffeine(active) {
+        this._caffeineDot.visible = Boolean(active);
     }
 
     update(time, sys, shortDate = '') {

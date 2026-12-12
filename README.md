@@ -109,6 +109,9 @@ Works with any MPRIS player: Spotify, Firefox, Chrome, Rhythmbox, mpv and others
 - Compact pill with album art and a live equalizer while music plays.
 - Click to open the media card: title, artist, seekable progress bar, elapsed and remaining time,
   previous / play-pause / next.
+- Click the album art or title/artist to focus the player window.
+- Quick mute button in the card header, plus an audio output switcher when multiple output devices
+  are available.
 - A soft glow in the album's colour drifts behind the card.
 - When more than one player is active, a button switches between them.
 - After a track change the card opens for a few seconds on its own, then shrinks back.
@@ -140,7 +143,10 @@ window hides the island.
 
 - A shell hook for **bash 5+ and zsh** reports commands that run longer than a threshold
   (default 10 s). Short commands cause no traffic at all.
-- While it runs: spinner and elapsed time in a small pill. Click for the full command.
+- While it runs: spinner and elapsed time in a small pill (with a `+N` badge when more tasks are
+  running). Click for the full command.
+- Running and finished cards show a **Focus** button (labelled with your terminal when detected)
+  to jump straight back to that terminal window.
 - When it ends: a green "Done in 2:05" or a red "Failed (exit 1) after 1:02" flash.
 - `island run <command>` shows any command at once, passes stdin and Ctrl-C through, and exits
   with the command's own exit code. `island progress 0.4` from inside it draws a progress bar.
@@ -176,8 +182,9 @@ Short alerts for things you usually only notice later. Each one can be turned of
 - USB drive or SD card connected or removed
 - Bluetooth device connected or disconnected
 
-New notifications peek out of the island instead of GNOME's banner. Critical notifications still
-use GNOME's own banner, and so does everything while a fullscreen window is open.
+New notifications peek out of the island instead of GNOME's banner, and notifications with action
+buttons show clickable action pills in both the peek banner and the Notifications tab. Critical
+notifications still use GNOME's own banner, and so does everything while a fullscreen window is open.
 
 ### Dashboard
 
@@ -193,8 +200,8 @@ the tab bar to switch tabs.
 | Tab | What it has |
 | --- | --- |
 | **Calendar** | Large clock, month grid, today button, your own events (type "Dinner 20:00" and press Enter), optional weather |
-| **System** | CPU graph and per-core bars, RAM / swap / disk, GPU and temperature when the machine reports them, network up and down, uptime, load, top processes. Detailed sampling runs only while this tab is on screen. |
-| **Notifications** | Notification list with dismiss, Clear all and a Do Not Disturb switch |
+| **System** | CPU graph and per-core bars, RAM / swap / disk, GPU and temperature when the machine reports them, network up and down, uptime, load, top processes (clickable CPU/Memory sort and 2-click safe kill for your own processes), Power Profiles segmented pill (when supported), and a Caffeine keep-awake toggle (lights a dot on the idle pill). Detailed sampling runs only while this tab is on screen. |
+| **Notifications** | Notification list with action buttons, dismiss, Clear all and a Do Not Disturb switch |
 | **Timer** | Countdown and Pomodoro timer; the island shows a ring while it runs |
 | **Shelf** | **Pinned:** files you drop, paste or pick, then drag out, copy or send to your phone. **Recent:** your last 15 copies (text, images, files), optional (Super+V) ([details](#file-drop-shelf)) |
 | **AI** | Chat with Gemini or ChatGPT (see below) |
@@ -222,9 +229,13 @@ moves it up into Pinned; text stays in memory, an image is saved like a pasted o
 - **Take files out.** Drag a row (or **Drag All**) into any app or folder, click a row to open
   the file, use **Copy All** to paste the files in Files, or **Send to Phone** through
   [GSConnect](https://extensions.gnome.org/extension/1319/gsconnect/).
+- **Quick actions (tool-aware).** When the matching local tool and files are present, **Zip**
+  creates an archive in `~/Downloads` (`zip` or `python3`), **OCR** copies text from a single
+  image to the clipboard (`tesseract`), and **WebP** converts local images alongside the originals
+  without overwriting existing files (ImageMagick `magick`/`convert`).
 
 Recent keeps the last 15 copied texts, images and files in memory only; phone codes are never
-kept. Click a row to copy it again.
+kept. Use the **Filter recent…** box to filter them in memory, and click a row to copy it again.
 
 The Shelf holds references to your files, not copies. It empties when you lock the screen, log
 out or disable the extension. On Wayland, drops and drags go through a small invisible helper window
@@ -406,12 +417,15 @@ Extensions app. There are three pages.
 | Notification banner peek | On | New notifications peek out of the island |
 | Scroll wheel volume | On | Scroll on the island or media card |
 | Task alert threshold | 10 s | Minimum command duration for task alerts |
+| Keep awake during tasks | Off | Inhibit idle and sleep while a developer task is running (`caffeine-during-tasks`) |
 | Clear OTP from clipboard | 60 s | 0 keeps it |
 | System alerts | All on | Lock keys, Do Not Disturb, power, removable drives, Bluetooth |
 
-**Extras:** Shelf (file drop area, Recent clipboard, shortcut), prompts (on/off, passwords,
-wait time, shortcut, helper path, setup lines), mascot (shape, colour, idle layout), AI chat
-backend and shortcut, voice agent, notes, weather (location and units).
+**Extras:** **Setup and Health Check** (live status and copyable setup commands for the shell
+hook, `island` CLI, `notchbar-ask`, GSConnect and WebKitGTK 6.0 without editing your files), Shelf
+(file drop area, Recent clipboard, shortcut), prompts (on/off, passwords, wait time, shortcut,
+helper path, setup lines), mascot (shape, colour, idle layout), AI chat backend and shortcut, voice
+agent, notes, weather (location and units).
 
 **Desktop:** the [desktop tweaks](#desktop-tweaks) listed above.
 

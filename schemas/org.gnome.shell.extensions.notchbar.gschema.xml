@@ -343,5 +343,9 @@
       <default>''</default>
       <summary>Path of the notchbar-ask helper allowed to ask for passwords; empty means ~/.local/bin/notchbar-ask</summary>
     </key>
+    <key name="caffeine-during-tasks" type="b">
+      <default>false</default>
+      <summary>Keep awake while a developer task is running</summary>
+    </key>
   </schema>
 </schemalist>

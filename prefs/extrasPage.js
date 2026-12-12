@@ -3,6 +3,7 @@ import Adw from 'gi://Adw';
 import {makeRows} from './rows.js';
 import {makeShortcutAdder} from './shortcutRow.js';
 import {addPromptsGroup} from './promptsGroup.js';
+import {addSetupGroup} from './setupGroup.js';
 
 const SHAPES = [
     ['pixel', 'Pixel critter (walks)'],
@@ -49,6 +50,8 @@ export function buildExtrasPage(settings, extPath) {
     const {group, addSwitch, addCombo, addSpin, addEntry} = makeRows(settings);
 
     const addShortcut = makeShortcutAdder(settings);
+
+    addSetupGroup(page, settings, extPath, {group});
 
     const shelf = group(page, 'Shelf', 'One tab for files you keep and what you copied lately. Pin a Recent item to keep it.');
     addSwitch(shelf, 'enable-file-shelf', 'File drop area', 'Drop files and links on the notch to hold them on the Shelf');

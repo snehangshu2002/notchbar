@@ -1,5 +1,10 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Shell from 'gi://Shell';
+
+// Checked against GNOME Shell / Mutter 46: global.get_window_actors(), Shell.WindowTracker,
+// MetaWindow.{get_gtk_application_id,get_wm_class,get_pid}, and Main.activateWindow(win).
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {Priority} from '../core/activityQueue.js';
 import {isCancelled} from '../core/signals.js';
@@ -17,11 +22,12 @@ const PAUSED_GRACE_MS = 10000;
 export class MprisProvider {
     constructor(queue) {
         this._queue = queue;
-        this._players = new Map(); // busName -> {proxy, identity, lastPlayed, signalId}
+        this._players = new Map(); // busName -> {proxy, identity, desktopEntry, lastPlayed, signalId}
         this._preferred = null;
         this._graceId = 0;
         this._graceExpired = false;
         this._graceBus = null;
+        this._destroyed = false;
         this._cancellable = new Gio.Cancellable();
         this._bus = Gio.DBus.session;
 
@@ -62,7 +68,7 @@ export class MprisProvider {
         // player twice, and with no player behind it the island would hold an empty media pill.
         if (this._players.has(busName) || busName === PLAYERCTLD)
             return;
-        const entry = {proxy: null, identity: null, lastPlayed: 0, signalId: 0};
+        const entry = {proxy: null, identity: null, desktopEntry: null, lastPlayed: 0, signalId: 0};
         this._players.set(busName, entry);
 
         Gio.DBusProxy.new_for_bus(Gio.BusType.SESSION, Gio.DBusProxyFlags.NONE, null,
@@ -108,12 +114,17 @@ export class MprisProvider {
     }
 
     _fetchIdentity(busName, entry) {
-        // Identity is optional decoration; players without it still work.
+        // Identity and DesktopEntry are optional metadata; players without them still work.
         this._getProperty(busName, ROOT_IFACE, 'Identity', identity => {
-            if (identity === null)
+            if (identity === null || this._players.get(busName) !== entry)
                 return;
             entry.identity = identity;
             this._update();
+        });
+        this._getProperty(busName, ROOT_IFACE, 'DesktopEntry', desktopEntry => {
+            if (desktopEntry === null || this._players.get(busName) !== entry)
+                return;
+            entry.desktopEntry = typeof desktopEntry === 'string' && desktopEntry ? desktopEntry : null;
         });
     }
 
@@ -294,7 +305,106 @@ export class MprisProvider {
         this._getProperty(busName, PLAYER_IFACE, 'Position', position => callback(position === null ? null : Number(position)));
     }
 
+    _activateWindow(win) {
+        try {
+            Main.activateWindow(win);
+            return true;
+        } catch (e) {
+            console.warn(`notchbar: focusPlayer failed: ${e.message}`);
+            return false;
+        }
+    }
+
+    _findPlayerWindowSync(entry) {
+        const desktopRaw = typeof entry.desktopEntry === 'string' ? entry.desktopEntry.trim() : '';
+        const desktopBase = desktopRaw.replace(/\.desktop$/i, '').toLowerCase();
+        const desktopFile = desktopBase ? `${desktopBase}.desktop` : '';
+        const identity = typeof entry.identity === 'string' ? entry.identity.trim().toLowerCase() : '';
+        if (!desktopBase && !identity)
+            return null;
+
+        try {
+            const tracker = Shell.WindowTracker.get_default();
+            for (const actor of global.get_window_actors()) {
+                const win = actor?.meta_window;
+                if (!win)
+                    continue;
+                const appId = tracker?.get_window_app(win)?.get_id()?.toLowerCase() ?? '';
+                if (desktopFile && appId === desktopFile)
+                    return win;
+                const gtkAppId = win.get_gtk_application_id?.()?.toLowerCase() ?? '';
+                if (desktopBase && (gtkAppId === desktopBase || gtkAppId === desktopFile))
+                    return win;
+                const wmClass = win.get_wm_class?.()?.toLowerCase() ?? '';
+                if (wmClass && ((desktopBase && wmClass === desktopBase) || (identity && wmClass === identity)))
+                    return win;
+            }
+        } catch {
+            return null;
+        }
+        return null;
+    }
+
+    _findWindowByPid(pid) {
+        if (!(pid > 0))
+            return null;
+        try {
+            const actors = global.get_window_actors();
+            for (const actor of actors) {
+                const win = actor?.meta_window;
+                if (win?.get_pid?.() === pid)
+                    return win;
+            }
+            const tracker = Shell.WindowTracker.get_default();
+            const appWin = tracker?.get_app_from_pid?.(pid)?.get_windows?.()?.[0];
+            if (appWin)
+                return appWin;
+            for (const actor of actors) {
+                const win = actor?.meta_window;
+                const pids = win ? tracker?.get_window_app(win)?.get_pids?.() : null;
+                if (Array.isArray(pids) && pids.includes(pid))
+                    return win;
+            }
+        } catch {
+            return null;
+        }
+        return null;
+    }
+
+    focusPlayer(busName) {
+        if (!busName || this._destroyed || this._cancellable.is_cancelled())
+            return false;
+        const entry = this._players.get(busName);
+        if (!entry)
+            return false;
+
+        const win = this._findPlayerWindowSync(entry);
+        if (win)
+            return this._activateWindow(win);
+
+        this._bus.call('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus',
+            'GetConnectionUnixProcessID', new GLib.Variant('(s)', [busName]),
+            new GLib.VariantType('(u)'), Gio.DBusCallFlags.NONE, -1,
+            this._cancellable, (bus, res) => {
+                let pid;
+                try {
+                    [pid] = bus.call_finish(res).deep_unpack();
+                } catch (e) {
+                    if (!isCancelled(e))
+                        console.debug(`notchbar: GetConnectionUnixProcessID for ${busName} failed: ${e.message}`);
+                    return;
+                }
+                if (this._destroyed || this._cancellable.is_cancelled() || !pid)
+                    return;
+                const pidWin = this._findWindowByPid(pid);
+                if (pidWin)
+                    this._activateWindow(pidWin);
+            });
+        return false;
+    }
+
     destroy() {
+        this._destroyed = true;
         this._cancelGrace();
         this._cancellable.cancel();
         this._bus.signal_unsubscribe(this._nameOwnerId);

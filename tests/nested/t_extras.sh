@@ -136,6 +136,41 @@ ev "JSON.stringify(global.get_window_actors().map(a=>[a.meta_window.get_title(),
 grep -i -E "error|exception|typeerror|referenceerror" "$T/session.err" | grep -v -i "atspi\|keyring\|calendar-server" | head -5
 ev "global.get_window_actors().map(a=>a.meta_window).filter(w=>/Dynamic/i.test(w.get_title() ?? '')).forEach(w=>w.delete(global.get_current_time())); 'closed'" >/dev/null
 
+echo "-- 7e: setupGroup builds 5 async check rows and cancels cleanly on destroy"
+cat > "$T/test_setup.mjs" <<GJS
+import Adw from 'gi://Adw';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
+import {makeRows} from 'file://$PWD/prefs/rows.js';
+import {addSetupGroup} from 'file://$PWD/prefs/setupGroup.js';
+
+Adw.init();
+const repo = ARGV[0];
+const src = Gio.SettingsSchemaSource.new_from_directory(repo + '/schemas', null, false);
+const schema = src.lookup('org.gnome.shell.extensions.notchbar', false);
+const settings = new Gio.Settings({settings_schema: schema});
+const page = new Adw.PreferencesPage();
+let grp = null;
+const {group} = makeRows(settings);
+addSetupGroup(page, settings, repo, {group: (p, t, d) => { grp = group(p, t, d); return grp; }});
+const loop = GLib.MainLoop.new(null, false);
+GLib.timeout_add(GLib.PRIORITY_DEFAULT, 800, () => {
+    const titles = [];
+    const walk = w => {
+        if (!w) return;
+        if (w instanceof Adw.ActionRow) titles.push([w.title, w.subtitle]);
+        for (let c = w.get_first_child(); c; c = c.get_next_sibling()) walk(c);
+    };
+    walk(grp);
+    print(JSON.stringify({rows: titles.length, allResolved: titles.every(([,s])=>s && s!=='Checking…'), details: titles}));
+    page.run_dispose();
+    loop.quit();
+    return GLib.SOURCE_REMOVE;
+});
+loop.run();
+GJS
+WAYLAND_DISPLAY=di-nested-$$ GDK_BACKEND=wayland gjs -m "$T/test_setup.mjs" "$PWD"
+
 echo "-- 8: 3 disable/enable cycles: no actors, timers, keybinding or popup left behind"
 ev "$X e._settings.set_string('ai-backend', 'web'); e._extras.toggleAi(); global.__m = d.mascot; 'ok'" >/dev/null; sleep 3
 for c in 1 2 3; do

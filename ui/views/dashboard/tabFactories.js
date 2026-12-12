@@ -12,7 +12,7 @@ import {CallTab} from './callTab.js';
 // view.setBadge(id, count) for a count on its icon.
 export const TAB_FACTORIES = {
     calendar: () => new CalendarTab(),
-    system: () => new SystemTab(),
+    system: actions => new SystemTab(actions),
     notifications: actions => new NotificationsTab(actions),
     timer: actions => new TimerTab(actions),
     shelf: (actions, view) => new ShelfView({

@@ -18,6 +18,110 @@ const URI_LIST = 'text/uri-list';
 // What Nautilus puts on the clipboard for Copy/Cut: "copy\nfile:///...".
 const GNOME_COPIED = 'x-special/gnome-copied-files';
 const SOURCE = 'shelf';
+const IMAGE_EXT_RE = /\.(png|jpe?g|gif|bmp|tiff?)$/i;
+const PYTHON_ZIP_SCRIPT =
+    'import os,sys,zipfile\n' +
+    'with zipfile.ZipFile(sys.argv[1],"w",zipfile.ZIP_DEFLATED) as z:\n' +
+    ' for p in sys.argv[2:]:\n' +
+    '  if os.path.isfile(p): z.write(p,os.path.basename(p))\n';
+
+function localPath(uri) {
+    if (!isFileUri(uri))
+        return null;
+    try {
+        return Gio.File.new_for_uri(uri).get_path() || null;
+    } catch {
+        return null;
+    }
+}
+
+function ensureDirAsync(path, cancellable) {
+    return new Promise((resolve, reject) => {
+        Gio.File.new_for_path(path).make_directory_async(GLib.PRIORITY_DEFAULT, cancellable, (dir, res) => {
+            try {
+                dir.make_directory_finish(res);
+                resolve();
+            } catch (e) {
+                if (e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.EXISTS))
+                    resolve();
+                else
+                    reject(e);
+            }
+        });
+    });
+}
+
+function pathExistsAsync(path, cancellable) {
+    return new Promise((resolve, reject) => {
+        Gio.File.new_for_path(path).query_info_async(
+            'standard::type', Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, cancellable,
+            (file, res) => {
+                try {
+                    file.query_info_finish(res);
+                    resolve(true);
+                } catch (e) {
+                    if (e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND))
+                        resolve(false);
+                    else
+                        reject(e);
+                }
+            });
+    });
+}
+
+async function pickWebpDest(srcPath, cancellable, reserved) {
+    const dir = GLib.path_get_dirname(srcPath);
+    const stem = GLib.path_get_basename(srcPath).replace(/\.[^.]+$/, '');
+    for (let i = 0; i < 10000; i++) {
+        const candidate = GLib.build_filenamev([dir, i === 0 ? `${stem}.webp` : `${stem}-${i}.webp`]);
+        if (reserved.has(candidate))
+            continue;
+        if (!await pathExistsAsync(candidate, cancellable)) {
+            reserved.add(candidate);
+            return candidate;
+        }
+    }
+    return null;
+}
+
+function runCheckAsync(argv, flags, cancellable) {
+    return new Promise((resolve, reject) => {
+        let proc;
+        try {
+            proc = Gio.Subprocess.new(argv, flags);
+        } catch (e) {
+            reject(e);
+            return;
+        }
+        proc.wait_check_async(cancellable, (p, res) => {
+            try {
+                resolve(p.wait_check_finish(res));
+            } catch (e) {
+                reject(e);
+            }
+        });
+    });
+}
+
+function runCommunicateUtf8Async(argv, flags, cancellable) {
+    return new Promise((resolve, reject) => {
+        let proc;
+        try {
+            proc = Gio.Subprocess.new(argv, flags);
+        } catch (e) {
+            reject(e);
+            return;
+        }
+        proc.communicate_utf8_async(null, cancellable, (p, res) => {
+            try {
+                const [, stdout] = p.communicate_utf8_finish(res);
+                resolve({successful: p.get_successful(), stdout: stdout ?? ''});
+            } catch (e) {
+                reject(e);
+            }
+        });
+    });
+}
 
 function dbusCall(name, path, iface, method, params, replyType, cancellable, cb) {
     Gio.DBus.session.call(name, path, iface, method, params, replyType,
@@ -42,6 +146,21 @@ export class ShelfActions {
         this._onGsconnectChanged = null;
         this._watchId = Gio.bus_watch_name(Gio.BusType.SESSION, GSC_NAME, Gio.BusNameWatcherFlags.NONE,
             () => this._setGsconnect(true), () => this._setGsconnect(false));
+        this._zipBin = GLib.find_program_in_path('zip')
+            ? 'zip'
+            : (GLib.find_program_in_path('python3') ? 'python3' : null);
+        this._ocrBin = GLib.find_program_in_path('tesseract') ? 'tesseract' : null;
+        this._webpBin = GLib.find_program_in_path('magick')
+            ? 'magick'
+            : (GLib.find_program_in_path('convert') ? 'convert' : null);
+    }
+
+    get availableTools() {
+        return {
+            zip: Boolean(this._zipBin),
+            ocr: Boolean(this._ocrBin),
+            webp: Boolean(this._webpBin),
+        };
     }
 
     set onGsconnectChanged(fn) {
@@ -194,6 +313,108 @@ export class ShelfActions {
                             files.length === 1 ? '1 file' : `${files.length - failed} files`, 'good');
                 });
         }
+    }
+
+    _isActive(cancellable) {
+        return Boolean(cancellable && this._cancellable === cancellable && !cancellable.is_cancelled());
+    }
+
+    async zipFiles(uris) {
+        const cancellable = this._cancellable;
+        const paths = (uris ?? []).map(localPath).filter(Boolean);
+        if (!this._zipBin || !paths.length || !this._isActive(cancellable))
+            return;
+
+        const dir = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD) ||
+            GLib.build_filenamev([GLib.get_home_dir(), 'Downloads']);
+        const stamp = GLib.DateTime.new_now_local().format('%Y%m%d-%H%M%S');
+        const outPath = GLib.build_filenamev([dir, `shelf-${stamp}.zip`]);
+        const argv = this._zipBin === 'zip'
+            ? ['zip', '-j', '-q', outPath, ...paths]
+            : ['python3', '-c', PYTHON_ZIP_SCRIPT, outPath, ...paths];
+
+        try {
+            await ensureDirAsync(dir, cancellable);
+            const ok = await runCheckAsync(argv, Gio.SubprocessFlags.STDERR_SILENCE, cancellable);
+            if (!this._isActive(cancellable))
+                return;
+            if (ok)
+                this._alert('package-x-generic-symbolic', 'Created archive', GLib.path_get_basename(outPath), 'good');
+            else
+                this._alert('package-x-generic-symbolic', 'Could not create archive', '', 'warn');
+        } catch (e) {
+            if (isCancelled(e) || !this._isActive(cancellable))
+                return;
+            this._alert('package-x-generic-symbolic', 'Could not create archive', '', 'warn');
+        }
+    }
+
+    async ocrImage(uri) {
+        const cancellable = this._cancellable;
+        const path = localPath(uri);
+        if (!this._ocrBin || !path || !this._isActive(cancellable))
+            return;
+
+        try {
+            const {successful, stdout} = await runCommunicateUtf8Async(
+                ['tesseract', path, 'stdout'],
+                Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE,
+                cancellable);
+            if (!this._isActive(cancellable))
+                return;
+            if (!successful) {
+                this._alert('insert-text-symbolic', 'OCR failed', '', 'warn');
+                return;
+            }
+            const text = stdout.trim();
+            if (text) {
+                St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, text);
+                this._alert('insert-text-symbolic', 'Copied OCR text', '', 'good');
+            } else {
+                this._alert('insert-text-symbolic', 'No text found', '', 'warn');
+            }
+        } catch (e) {
+            if (isCancelled(e) || !this._isActive(cancellable))
+                return;
+            this._alert('insert-text-symbolic', 'OCR failed', '', 'warn');
+        }
+    }
+
+    async convertWebp(uris) {
+        const cancellable = this._cancellable;
+        const paths = (uris ?? []).map(localPath).filter(p => p && IMAGE_EXT_RE.test(p));
+        if (!this._webpBin || !paths.length || !this._isActive(cancellable))
+            return;
+
+        const reserved = new Set();
+        let ok = 0;
+        let firstOut = null;
+
+        for (const srcPath of paths) {
+            if (!this._isActive(cancellable))
+                return;
+            try {
+                const dstPath = await pickWebpDest(srcPath, cancellable, reserved);
+                if (!dstPath)
+                    continue;
+                if (await runCheckAsync([this._webpBin, srcPath, dstPath], Gio.SubprocessFlags.NONE, cancellable)) {
+                    ok++;
+                    if (!firstOut)
+                        firstOut = dstPath;
+                }
+            } catch (e) {
+                if (isCancelled(e) || !this._isActive(cancellable))
+                    return;
+            }
+        }
+
+        if (!this._isActive(cancellable))
+            return;
+        if (ok > 0)
+            this._alert('image-x-generic-symbolic', 'Converted to WebP',
+                ok === 1 ? GLib.path_get_basename(firstOut) : `${ok} images`, 'good');
+        else
+            this._alert('image-x-generic-symbolic', 'WebP conversion failed', '', 'warn');
     }
 
     _alert(icon, title, detail, tone) {

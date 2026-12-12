@@ -32,7 +32,10 @@ export class DashboardProvider {
     get actions() {
         return {
             setDetail: on => this._sysmon?.setDetail(on),
+            setProcSort: mode => this._sysmon?.setSort(mode),
+            killProcess: pid => this._sysmon?.killProcess(pid),
             activate: id => this._notifications?.activate(id),
+            invokeAction: (id, index) => this._notifications?.invokeAction(id, index),
             dismiss: id => this._notifications?.dismiss(id),
             clearAll: () => this._notifications?.clearAll(),
             setDnd: on => this._notifications?.setDnd(on),

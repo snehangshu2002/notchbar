@@ -52,8 +52,20 @@ export class RecentSection {
         head.add_child(this._clearBtn);
         this.actor.add_child(head);
 
+        this._searchEntry = new St.Entry({
+            style_class: 'di-shelf-search',
+            hint_text: 'Filter recent…',
+            can_focus: true,
+            x_expand: true,
+        });
+        this._searchEntry.clutter_text.connect('text-changed', () => this._applyFilter());
+        this.actor.add_child(this._searchEntry);
+
         this._list = new St.BoxLayout({style_class: 'di-shelf-list', ...VERTICAL, x_expand: true});
         this.actor.add_child(this._list);
+        this._noMatch = label('No matching recent items', 'di-shelf-recent-empty',
+            {x_align: Clutter.ActorAlign.CENTER});
+        this.actor.add_child(this._noMatch);
         this._empty = label('Copied text, images and files show up here (memory only)', 'di-shelf-recent-empty',
             {x_align: Clutter.ActorAlign.CENTER});
         this.actor.add_child(this._empty);
@@ -66,13 +78,39 @@ export class RecentSection {
 
     update(items) {
         this._items = items ?? [];
-        this._list.destroy_all_children();
-        for (const item of this._items)
-            this._list.add_child(this._row(item));
         const any = this._items.length > 0;
+        this._searchEntry.visible = any;
         this._empty.visible = !any;
-        this._list.visible = any;
         this._clearBtn.visible = any;
+        this._applyFilter();
+    }
+
+    _matches(item, query) {
+        if (!query)
+            return true;
+        if (item.kind === 'image')
+            return `image ${formatBytes(item.size)}`.toLowerCase().includes(query);
+        if (item.kind === 'files') {
+            const uris = item.uris ?? [];
+            return filesTitle(uris).toLowerCase().includes(query) || uris.join(' ').toLowerCase().includes(query);
+        }
+        return (item.text ?? '').toLowerCase().includes(query);
+    }
+
+    _applyFilter() {
+        this._list.destroy_all_children();
+        if (this._items.length === 0) {
+            this._list.visible = false;
+            this._noMatch.visible = false;
+            return;
+        }
+        const query = (this._searchEntry.text ?? '').trim().toLowerCase();
+        const filtered = query ? this._items.filter(item => this._matches(item, query)) : this._items;
+        for (const item of filtered)
+            this._list.add_child(this._row(item));
+        const hasMatches = filtered.length > 0;
+        this._list.visible = hasMatches;
+        this._noMatch.visible = !hasMatches;
     }
 
     _content(item) {

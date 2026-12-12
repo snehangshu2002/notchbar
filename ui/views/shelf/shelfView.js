@@ -29,6 +29,9 @@ const NO_ACTIONS = {
     copyClip() {},
     removeClip() {},
     clearClips() {},
+    zipFiles() {},
+    ocrImage() {},
+    convertWebp() {},
 };
 
 // The dashboard's Shelf tab. Pinned: files and links (dropped, pasted, picked) and pinned text,
@@ -42,6 +45,7 @@ export class ShelfView {
         this._passthrough = false;
         this._filesOn = true;
         this._recentOn = false;
+        this._tools = {zip: false, ocr: false, webp: false};
 
         this.actor = new St.BoxLayout({style_class: 'di-shelf', ...VERTICAL, reactive: true, x_expand: true, y_expand: true});
         this.actor._delegate = this;
@@ -144,9 +148,19 @@ export class ShelfView {
         this._dragAllBtn = this._pill('Drag All', 'view-paged-symbolic');
         this._copyAllBtn = this._pill('Copy All', 'edit-copy-symbolic', () => this._actions.copy(this.items));
         this._phoneBtn = this._pill('Send to Phone', 'phone-symbolic', () => this._actions.sendToPhone(this.items));
+        this._zipBtn = this._pill('Zip', 'package-x-generic-symbolic', () => this._actions.zipFiles(this.items.filter(isFileUri)));
+        this._ocrBtn = this._pill('OCR', 'insert-text-symbolic', () => {
+            const imgs = this._localImages();
+            if (imgs.length === 1)
+                this._actions.ocrImage(imgs[0]);
+        });
+        this._webpBtn = this._pill('WebP', 'image-x-generic-symbolic', () => this._actions.convertWebp(this._localImages()));
         this._actionBar.add_child(this._dragAllBtn);
         this._actionBar.add_child(this._copyAllBtn);
         this._actionBar.add_child(this._phoneBtn);
+        this._actionBar.add_child(this._zipBtn);
+        this._actionBar.add_child(this._ocrBtn);
+        this._actionBar.add_child(this._webpBtn);
         this.actor.add_child(this._actionBar);
     }
 
@@ -239,12 +253,26 @@ export class ShelfView {
         this._syncActionBar();
     }
 
+    setAvailableTools(tools) {
+        this._tools = {...this._tools, ...(tools ?? {})};
+        this._syncActionBar();
+    }
+
+    _localImages() {
+        return this.items.filter(u => isFileUri(u) && /\.(png|jpe?g|gif|bmp|tiff?)(\?.*)?$/i.test(u));
+    }
+
     _syncActionBar() {
         const uris = this._items.size;
+        const localFiles = this.items.filter(isFileUri);
+        const localImages = this._localImages();
         this._actionBar.visible = uris > 0;
         this._dragAllBtn.visible = uris > 1;
         // Hidden, not greyed: no GSConnect means the feature quietly isn't there.
-        this._phoneBtn.visible = this._phoneAvailable && this.items.some(isFileUri);
+        this._phoneBtn.visible = this._phoneAvailable && localFiles.length > 0;
+        this._zipBtn.visible = Boolean(this._tools.zip && localFiles.length >= 1);
+        this._ocrBtn.visible = Boolean(this._tools.ocr && localFiles.length === 1 && localImages.length === 1);
+        this._webpBtn.visible = Boolean(this._tools.webp && localImages.length >= 1);
     }
 
     addUris(uris) {
