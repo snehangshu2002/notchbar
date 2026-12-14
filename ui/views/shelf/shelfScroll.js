@@ -11,7 +11,7 @@ const PX_PER_WHEEL_UNIT = 10;
 // Recent row, the filter box) are caught on the stage while active. Sideways goes to
 // swipe(dx, dy) -> axis, the dashboard's tab switching, instead.
 export class ShelfScroll {
-    constructor(shelfActor, scrollView, swipe) {
+    constructor(shelfActor, scrollView, {swipe}) {
         this._shelf = shelfActor;
         this._scroll = scrollView;
         this._swipe = swipe;

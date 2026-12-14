@@ -22,7 +22,7 @@ import Gtk from 'gi://Gtk?version=4.0';
 import Pango from 'gi://Pango';
 import System from 'system';
 
-const VERSION = '3';
+const VERSION = '5';
 const APP_ID = 'io.github.snehangshu2002.DynamicIsland.ShelfHelper';
 const BUS_NAME = 'io.github.snehangshu2002.DynamicIsland';
 const OBJECT_PATH = '/io/github/snehangshu2002/DynamicIsland/Shelf';
@@ -185,10 +185,50 @@ function fileListProvider(uris) {
     return Gdk.ContentProvider.new_union(providers);
 }
 
-// A Recent clipboard image, from memory: the raw bytes in their own type, plus a texture so
-// apps that only take another image format get one converted by GTK. Never a file.
+// Chromium-based apps (browsers, Electron chat apps) take only files from a drop, never raw
+// image data, so a Recent image is also offered as a file in the user's runtime directory:
+// a tmpfs in memory, private to the user, gone at logout. Never a disk directory; without
+// XDG_RUNTIME_DIR there is no file. The extension deletes these once the image leaves Recent
+// and when it is turned off (ShelfProvider.pruneDragFiles uses the same names).
+const RUNTIME_DIR = GLib.getenv('XDG_RUNTIME_DIR');
+const DRAG_DIR = RUNTIME_DIR ? GLib.build_filenamev([RUNTIME_DIR, 'notchbar-drag']) : null;
+const IMAGE_EXT = {'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/bmp': 'bmp'};
+
+function writeDragFile(id, clip, done) {
+    if (!DRAG_DIR || !/^[A-Za-z0-9_-]+$/.test(id)) {
+        done(null);
+        return;
+    }
+    try {
+        GLib.mkdir_with_parents(DRAG_DIR, 0o700);
+    } catch {
+        done(null);
+        return;
+    }
+    const file = Gio.File.new_for_path(GLib.build_filenamev(
+        [DRAG_DIR, `clipboard-image-${id}.${IMAGE_EXT[clip.mime] ?? 'png'}`]));
+    file.replace_contents_bytes_async(clip.bytes, null, false,
+        Gio.FileCreateFlags.PRIVATE | Gio.FileCreateFlags.REPLACE_DESTINATION, null, (f, res) => {
+            try {
+                f.replace_contents_finish(res);
+                done(f);
+            } catch (e) {
+                printerr(`shelf-dnd: drag file write failed: ${e.message}`);
+                done(null);
+            }
+        });
+}
+
+// A Recent clipboard image: the file (for apps that only take files), the raw bytes in their
+// own type, and a texture so apps that want another image format get one converted by GTK.
 function imageProvider(clip) {
-    const providers = [Gdk.ContentProvider.new_for_bytes(clip.mime || 'image/png', clip.bytes)];
+    const providers = [];
+    if (clip.file) {
+        providers.push(Gdk.ContentProvider.new_for_value(Gdk.FileList.new_from_array([clip.file])));
+        providers.push(Gdk.ContentProvider.new_for_bytes('text/uri-list',
+            new GLib.Bytes(new TextEncoder().encode(`${clip.file.get_uri()}\r\n`))));
+    }
+    providers.push(Gdk.ContentProvider.new_for_bytes(clip.mime || 'image/png', clip.bytes));
     if (clip.texture)
         providers.push(Gdk.ContentProvider.new_for_value(clip.texture));
     return Gdk.ContentProvider.new_union(providers);
@@ -262,7 +302,11 @@ class ShelfHelper extends Gtk.Application {
                 } catch {
                     texture = null; // Still draggable as raw bytes.
                 }
-                this._clips.set(id, {mime, bytes, texture});
+                const clip = {mime, bytes, texture, file: null};
+                this._clips.set(id, clip);
+                writeDragFile(id, clip, file => {
+                    clip.file = file;
+                });
             } catch (e) {
                 printerr(`shelf-dnd: GetClipImage unpack failed: ${e.message}`);
                 this._clips.delete(id);
@@ -271,8 +315,8 @@ class ShelfHelper extends Gtk.Application {
     }
 
     // Hit box over a Recent image tile or the image preview: drag the image out, and pass
-    // clicks (copy, right-click preview) back to the Shell, which can't see them while we
-    // sit under its non-reactive actors.
+    // clicks (copy, right-click preview) back to the Shell: on Wayland a click on our window
+    // comes to us, not to the Shell's non-reactive actors above it.
     _clipHitbox(row, refresh) {
         const id = row.clipId;
         this._fetchClip(id);

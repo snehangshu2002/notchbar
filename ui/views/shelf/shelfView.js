@@ -61,7 +61,9 @@ export class ShelfView {
 
         this._buildHeader();
         this._buildBody();
-        this._scrollFwd = new ShelfScroll(this.actor, this._scroll, (dx, dy) => this._actions.swipe(dx, dy));
+        this._scrollFwd = new ShelfScroll(this.actor, this._scroll, {
+            swipe: (dx, dy) => this._actions.swipe(dx, dy),
+        });
         this._buildActionBar();
         this.setPhoneAvailable(false);
         this._syncState();
@@ -138,6 +140,7 @@ export class ShelfView {
             clearClips: () => this._actions.clearClips(),
             pin: item => this.pin(item),
             preview: item => this.openPreview(item),
+            layoutChanged: () => this._actions.onLayoutChanged(),
         });
         this._preview = new ImagePreview({
             copy: id => this._actions.copyClip(id),
@@ -159,6 +162,10 @@ export class ShelfView {
         this._scroll.add_child(content);
         this._scroll.connect('notify::allocation', () => this._actions.onLayoutChanged());
         this._list.connect('notify::allocation', () => this._actions.onLayoutChanged());
+        // The drag helper's hit boxes follow the tiles and the preview image, which are sized
+        // only after they are shown; without this the open preview had no hit box at all.
+        content.connect('notify::allocation', () => this._actions.onLayoutChanged());
+        this._preview.image.connect('notify::allocation', () => this._actions.onLayoutChanged());
         this._scroll.vadjustment.connect('notify::value', () => this._actions.onLayoutChanged());
         this.actor.add_child(this._scroll);
     }
@@ -197,9 +204,15 @@ export class ShelfView {
 
     setRecent(items) {
         this._recent.update(items);
+        // Copying an image moves it to the top of history under a new id; keep showing it.
         const shown = this._preview.item;
-        if (shown && !this._recent.imageItem(shown.id))
-            this._preview.hide();
+        if (shown && !this._recent.imageItem(shown.id)) {
+            const same = shown.hash ? this._recent.images.find(i => i.hash === shown.hash) : null;
+            if (same)
+                this._preview.show(same);
+            else
+                this._preview.hide();
+        }
         // Changed, so the drag helper starts (or stops) for Recent images and refetches them.
         this._syncState(true);
     }
@@ -231,7 +244,7 @@ export class ShelfView {
         return item ? {mime: item.mime, bytes: item.bytes} : null;
     }
 
-    // A click the drag helper received on a Recent tile or the preview (it owns their input).
+    // A click on a Recent tile or the preview: 1 copies, 3 opens (or closes) the preview.
     activateClip(id, button) {
         if (this._preview.item?.id === id)
             this._preview.activate(button);
@@ -242,6 +255,10 @@ export class ShelfView {
     // A scroll the drag helper caught on its window (see ShelfScroll).
     scrollBy(dx, dy, pixels = false) {
         this._scrollFwd.scrollBy(dx, dy, pixels);
+    }
+
+    get recentImageIds() {
+        return this._recent.images.map(i => i.id);
     }
 
     // The drag helper is needed for pinned files and for dragging Recent images out.

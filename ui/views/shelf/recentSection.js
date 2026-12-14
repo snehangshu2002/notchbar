@@ -39,7 +39,7 @@ function iconButton(styleClass, iconName, accessibleName, onClick) {
 // The Shelf's lower half: what was copied lately (text, images, files), in memory only.
 // Click a row to copy it again, pin it to keep it on the Shelf, ✕ to forget it. Images are
 // tiles: click copies, right-click opens the big preview (pin and forget live there).
-// actions: {copyClip(id), removeClip(id), clearClips(), pin(item), preview(item)}
+// actions: {copyClip(id), removeClip(id), clearClips(), pin(item), preview(item), layoutChanged()}
 export class RecentSection {
     constructor(actions) {
         this._actions = actions;
@@ -83,8 +83,13 @@ export class RecentSection {
         return this._items.length;
     }
 
+
+    get images() {
+        return this._items.filter(i => i.kind === 'image');
+    }
+
     get imageCount() {
-        return this._items.filter(i => i.kind === 'image').length;
+        return this.images.length;
     }
 
     imageItem(id) {
@@ -175,6 +180,8 @@ export class RecentSection {
             child: new St.Icon({style_class: 'di-shelf-tile-img', gicon: Gio.BytesIcon.new(item.bytes), icon_size: TILE_SIZE}),
         });
         btn.connect('clicked', (_b, button) => this.activate(item.id, button));
+        // New tiles are sized after the list changed; the drag helper needs their real place.
+        btn.connect('notify::allocation', () => this._actions.layoutChanged?.());
         return btn;
     }
 

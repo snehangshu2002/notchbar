@@ -32,14 +32,14 @@ const IFACE_XML = `<node>
       <arg type="s" name="mime" direction="out"/>
       <arg type="ay" name="data" direction="out"/>
     </method>
+    <method name="ActivateClip">
+      <arg type="s" name="id" direction="in"/>
+      <arg type="u" name="button" direction="in"/>
+    </method>
     <method name="Scroll">
       <arg type="d" name="dx" direction="in"/>
       <arg type="d" name="dy" direction="in"/>
       <arg type="b" name="pixels" direction="in"/>
-    </method>
-    <method name="ActivateClip">
-      <arg type="s" name="id" direction="in"/>
-      <arg type="u" name="button" direction="in"/>
     </method>
     <signal name="Changed"/>
     <signal name="LayoutChanged"/>
@@ -49,6 +49,14 @@ const IFACE_XML = `<node>
 // Any session client can call AddUris, so bound what one call can make us do. Only schemes
 // a user would actually drop on a shelf; anything else (javascript:, data:, ...) is refused.
 const MAX_URIS_PER_CALL = 64;
+// Where the helper (tools/shelf-dnd.js) keeps Recent images it offers as files in a drag:
+// the user's runtime directory, a tmpfs in memory. Same names as the helper writes.
+const DRAG_FILE_RE = /^clipboard-image-([A-Za-z0-9_-]+)\.[a-z]+$/;
+
+function dragDir() {
+    const runtime = GLib.getenv('XDG_RUNTIME_DIR');
+    return runtime ? GLib.build_filenamev([runtime, 'notchbar-drag']) : null;
+}
 const ALLOWED_SCHEMES = ['file', 'http', 'https'];
 
 function acceptableUri(raw) {
@@ -172,11 +180,54 @@ export class ShelfProvider {
         });
     }
 
+    // Clicks on Recent tiles and the preview: the helper's window sits under them, and on
+    // Wayland Mutter hands clicks on a window to that window, mostly bypassing the Shell.
     ActivateClipAsync([id, button], invocation) {
         this._fromHelper(invocation, () => {
             this._store.activateClip?.(String(id), Number(button));
             invocation.return_value(null);
         });
+    }
+
+    // Deletes the helper's drag files for images no longer in Recent (all of them when keepIds
+    // is empty). A file dropped into an app may be read later (an upload), so they stay
+    // until the image itself is forgotten.
+    pruneDragFiles(keepIds = []) {
+        const path = dragDir();
+        if (!path)
+            return;
+        const keep = new Set(keepIds);
+        const dir = Gio.File.new_for_path(path);
+        dir.enumerate_children_async('standard::name', Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,
+            GLib.PRIORITY_LOW, null, (d, res) => {
+                let en;
+                try {
+                    en = d.enumerate_children_finish(res);
+                } catch {
+                    return; // No directory: nothing was ever dragged.
+                }
+                en.next_files_async(64, GLib.PRIORITY_LOW, null, (e, r) => {
+                    let infos = [];
+                    try {
+                        infos = e.next_files_finish(r);
+                    } catch {
+                        infos = [];
+                    }
+                    for (const info of infos) {
+                        const m = DRAG_FILE_RE.exec(info.get_name());
+                        if (m && !keep.has(m[1])) {
+                            dir.get_child(info.get_name()).delete_async(GLib.PRIORITY_LOW, null, (f, rr) => {
+                                try {
+                                    f.delete_finish(rr);
+                                } catch {
+                                    // Already gone.
+                                }
+                            });
+                        }
+                    }
+                    e.close_async(GLib.PRIORITY_LOW, null, null);
+                });
+            });
     }
 
     // The view calls this (through extension.js) whenever its list changes, so the helper's
@@ -297,6 +348,7 @@ export class ShelfProvider {
     }
 
     destroy() {
+        this.pruneDragFiles();
         this._onHelperChanged = null;
         this.stopHelper({force: true});
         for (const p of this._pickers)

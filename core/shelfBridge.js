@@ -91,6 +91,7 @@ export class ShelfBridge {
         this._shelf.setActions({
             onItemsChanged: () => {
                 this._provider?.notifyChanged();
+                this._provider?.pruneDragFiles(this._shelf?.recentImageIds ?? []);
                 this._syncOverlayForShelf();
             },
             onLayoutChanged: () => this._onLayoutChanged(),
