@@ -11,9 +11,11 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {SignalTracker} from './core/signals.js';
 import {ActivityQueue, Priority} from './core/activityQueue.js';
+import {HardwareNotch} from './core/hardwareNotch.js';
 import {Pager} from './core/pager.js';
 import {ScrollStepper} from './core/scrollStepper.js';
 import {Island} from './ui/island.js';
+import {NotchCompactBox} from './ui/notchCompact.js';
 import {MediaView} from './ui/views/mediaView.js';
 import {OsdView} from './ui/views/osdView.js';
 import {TaskView} from './ui/views/taskView.js';
@@ -65,7 +67,11 @@ export default class DynamicIslandExtension extends Extension {
         this._lastSwap = 0;
         // Volume follows a swipe continuously; page swaps happen once per swipe.
         this._scrollStepper = new ScrollStepper({repeat: axis => axis === 'y' && this._scrollControlsVolume()});
-        this._island = new Island(this._settings);
+        this._hardwareNotch = new HardwareNotch(this._settings, () => this._onHardwareNotchChanged());
+        this._island = new Island(this._settings, {
+            hardwareNotch: this._hardwareNotch,
+            onMonitorChanged: () => this._applyState(),
+        });
         this._mirrors = [];
         this._activeView = null;
         this._secondaryView = null;
@@ -226,10 +232,21 @@ export default class DynamicIslandExtension extends Extension {
             getNotchOverlayBounds: () => {
                 const mon = this._island._lastMonitor ?? Main.layoutManager.primaryMonitor;
                 const panelH = Main.panel.visible ? Main.panel.height : 0;
-                const [w, h] = this._views.dashboard.expandedSize;
-                const x = Math.round(mon.x + (mon.width - w) / 2);
-                const y = Math.round(mon.y + panelH);
-                return {visible: true, x, y, width: w, height: Math.max(1, h - panelH), rows: []};
+                const frame = this._island.expandedFrame(this._views.dashboard.expandedSize);
+                const notch = this._island.activeNotch;
+                const isPill = this._settings.get_string('island-style') === 'pill';
+                const topOffset = isPill
+                    ? notch.height + this._settings.get_int('top-margin')
+                    : Math.max(panelH, frame.topInset);
+                const bottom = isPill ? topOffset + frame.height : frame.height;
+                return {
+                    visible: true,
+                    x: Math.round(mon.x + (mon.width - frame.width) / 2),
+                    y: Math.round(mon.y + topOffset),
+                    width: frame.width,
+                    height: Math.max(1, bottom - topOffset),
+                    rows: [],
+                };
             },
             isShelfOpen: () => Boolean(this._activeView === this._views.dashboard &&
                 this._isExpanded() && this._views.dashboard.tab === 'shelf'),
@@ -322,11 +339,24 @@ export default class DynamicIslandExtension extends Extension {
         });
     }
 
+    _onHardwareNotchChanged() {
+        if (this._disabling)
+            return;
+        this._island?.refreshNotch();
+        this._positionRevealEdge();
+        this._syncMirrors();
+        this._applyState();
+    }
+
     _positionRevealEdge() {
         const mon = Main.layoutManager.primaryMonitor;
         if (!mon)
             return;
-        this._revealEdge.set_position(Math.round(mon.x + (mon.width - 180) / 2), mon.y);
+        const notch = this._hardwareNotch?.forMonitor(mon) ?? {width: 0, height: 0};
+        const w = Math.max(180, notch.width + 80);
+        const h = notch.height > 0 ? Math.max(4, notch.height) : 4;
+        this._revealEdge.set_size(w, h);
+        this._revealEdge.set_position(Math.round(mon.x + (mon.width - w) / 2), mon.y);
     }
 
     _clearEdgeHide() {
@@ -402,20 +432,36 @@ export default class DynamicIslandExtension extends Extension {
         Main.layoutManager.monitors.forEach((mon, idx) => {
             if (idx === primaryIdx)
                 return;
-            const island = new Island(this._settings, {monitorIndex: idx});
+            const island = new Island(this._settings, {
+                monitorIndex: idx,
+                hardwareNotch: this._hardwareNotch,
+            });
             island.setInteractive(false);
             island.setPrivacyDots(this._privacyState);
             const label = new St.Label({style_class: 'di-dash-compact-time', y_align: Clutter.ActorAlign.CENTER});
-            island.setContent(label);
-            this._mirrors.push({island, label});
+            const wrapW = island.wrapNotchWidth;
+            let box = null;
+            if (wrapW > 0) {
+                box = new NotchCompactBox('di-dash-compact');
+                box.right.add_child(label);
+                const size = box.layout({notchWidth: wrapW, leftWidth: 0, rightWidth: 72});
+                island.setContent(box.actor);
+                island.collapse(size);
+            } else {
+                island.setContent(label);
+            }
+            this._mirrors.push({island, label, box});
         });
         this._updateMirrors();
     }
 
     _clearMirrors() {
         for (const m of this._mirrors ?? []) {
-            m.island.setContent(null);
-            m.label.destroy();
+            m.island.clearContent();
+            if (m.box)
+                m.box.actor.destroy();
+            else
+                m.label.destroy();
             m.island.destroy();
         }
         this._mirrors = [];
@@ -759,6 +805,9 @@ export default class DynamicIslandExtension extends Extension {
         this._revealEdge.visible = isIdle && !expanded && autoHide && !island.isHiddenBy('screenshot');
 
         view?.setExpanded(expanded);
+        const wrapW = island.wrapNotchWidth;
+        for (const v of Object.values(this._views))
+            v.setNotchWidth?.(wrapW);
         const mainActor = view ? (expanded ? view.actor : view.compactActor) : null;
         const secActor = sec ? (sec.badgeActor ?? sec.compactActor) : null;
         const secSize = sec ? (sec.badgeActor ? sec.badgeSize : sec.compactSize) : null;
@@ -855,6 +904,8 @@ export default class DynamicIslandExtension extends Extension {
         this._scrollStepper = null;
         this._queue?.destroy();
         this._queue = null;
+        this._hardwareNotch?.destroy();
+        this._hardwareNotch = null;
         this._island?.destroy();
         this._island = null;
         this._settings = null;

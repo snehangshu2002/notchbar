@@ -5,6 +5,7 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import {computeExpandedNotchFrame, computeIslandPosition} from '../core/notchGeometry.js';
 import {SignalTracker} from '../core/signals.js';
 
 import {ContentFade} from './contentFade.js';
@@ -18,6 +19,7 @@ const EXPANDED_SIZE = [360, 84];
 const SPLIT_GAP = 8;
 const NUDGE_PX = 6;
 const NO_MONITOR = {x: 0, y: 0, width: 0, height: 0};
+const ZERO_NOTCH = Object.freeze({width: 0, height: 0});
 const HIDE_MS = 250;
 
 const A = Clutter.AnimationMode;
@@ -60,7 +62,10 @@ class Island extends St.Widget {
         });
         this._settings = settings;
         this._monitorIndex = options.monitorIndex ?? null;
+        this._hardwareNotch = options.hardwareNotch ?? null;
+        this._onMonitorChanged = options.onMonitorChanged ?? null;
         this._lastMonitor = null;
+        this._topInset = 0;
         this._expanded = false;
         this._targetSize = [...IDLE_SIZE];
         this._hoverBreathing = false;
@@ -271,6 +276,38 @@ class Island extends St.Widget {
         this._onClick = cb ?? null;
     }
 
+    _activeNotch() {
+        return this._hardwareNotch?.forMonitor(this._targetMonitor()) ?? ZERO_NOTCH;
+    }
+
+    _wrapNotch() {
+        return this._islandStyle === 'notch' ? this._activeNotch() : ZERO_NOTCH;
+    }
+
+    get activeNotch() {
+        return this._activeNotch();
+    }
+
+    get wrapNotchWidth() {
+        return this._wrapNotch().width;
+    }
+
+    expandedFrame(size) {
+        return computeExpandedNotchFrame(size, this._wrapNotch());
+    }
+
+    _setTopInset(px) {
+        const inset = Math.max(0, Math.round(px || 0));
+        if (inset === this._topInset)
+            return;
+        this._topInset = inset;
+        this._contentBox.style = inset > 0 ? `margin-top: ${inset}px;` : null;
+    }
+
+    refreshNotch() {
+        this._reposition();
+    }
+
     setPages(count, index, show) {
         const visible = show && count > 1 && index >= 0;
         this._dots.visible = visible;
@@ -408,7 +445,9 @@ class Island extends St.Widget {
     }
 
     expand(size = EXPANDED_SIZE) {
-        this._animateTo(size, true);
+        const frame = computeExpandedNotchFrame(size, this._wrapNotch());
+        this._setTopInset(frame.topInset);
+        this._animateTo([frame.width, frame.height], true);
     }
 
     collapse(size = IDLE_SIZE) {
@@ -418,6 +457,12 @@ class Island extends St.Widget {
         const barH = Main.panel.height;
         if (this._islandStyle === 'notch' && barH > 0 && this._monitorIndex === null)
             h = barH;
+        const notch = this._wrapNotch();
+        if (notch.width > 0) {
+            w = Math.max(w, notch.width);
+            h = Math.max(h, notch.height);
+        }
+        this._setTopInset(0);
         this._animateTo([w, h], false);
     }
 
@@ -487,15 +532,17 @@ class Island extends St.Widget {
     _computeLayout(width, height) {
         const monitor = this._targetMonitor();
         this._lastMonitor = monitor;
-        const margin = this._islandStyle === 'notch' ? 0 : this._topMargin;
-        const splitW = this._split.targetWidth;
-        const splitH = this._split.targetHeight;
-        const total = width + (splitW > 0 ? SPLIT_GAP + splitW : 0);
-        const x = Math.round(monitor.x + (monitor.width - total) / 2);
-        const y = monitor.y + margin;
-        const splitX = x + Math.round(width) + (splitW > 0 ? SPLIT_GAP : 0);
-        const splitY = Math.round(y + (height - splitH) / 2);
-        return {x, y, width, height, splitX, splitY};
+        return computeIslandPosition({
+            monitor,
+            width,
+            height,
+            style: this._islandStyle,
+            topMargin: this._topMargin,
+            splitWidth: this._split.targetWidth,
+            splitHeight: this._split.targetHeight,
+            splitGap: SPLIT_GAP,
+            notch: this._activeNotch(),
+        });
     }
 
     _easeSplit(layout, duration, mode) {
@@ -526,12 +573,13 @@ class Island extends St.Widget {
             return;
         if (this._morph.active) {
             this._morph.sync();
-            return;
+        } else {
+            const [w, h] = this._currentGoalSize();
+            const layout = this._computeLayout(w, h);
+            this.ease({x: layout.x, y: layout.y, duration: 280, mode: A.EASE_OUT_CUBIC});
+            this._easeSplit(layout, 280, A.EASE_OUT_CUBIC);
         }
-        const [w, h] = this._currentGoalSize();
-        const layout = this._computeLayout(w, h);
-        this.ease({x: layout.x, y: layout.y, duration: 280, mode: A.EASE_OUT_CUBIC});
-        this._easeSplit(layout, 280, A.EASE_OUT_CUBIC);
+        this._onMonitorChanged?.();
     }
 
     _animateTo([width, height], expanded) {
@@ -578,6 +626,8 @@ class Island extends St.Widget {
     destroy() {
         this._pageActions = null;
         this._onClick = null;
+        this._onMonitorChanged = null;
+        this._hardwareNotch = null;
         this._clearPressTimer();
         this._signals.destroy();
         if (this._clickGesture) {

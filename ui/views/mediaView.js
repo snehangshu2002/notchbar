@@ -5,6 +5,7 @@ import St from 'gi://St';
 
 import {ArtTint} from './artTint.js';
 import {AudioVisualizer} from './visualizer.js';
+import {NotchCompactBox} from '../notchCompact.js';
 import {VERTICAL} from '../../core/compat.js';
 
 const EXPANDED_ART_SIZE = 48;
@@ -46,6 +47,7 @@ export class MediaView {
         this._seeking = false;
         this._peekId = 0;
         this._lastTrackChange = 0;
+        this._notchWidth = 0;
         this._tint = new ArtTint();
         this._tintColor = null;
 
@@ -101,15 +103,23 @@ export class MediaView {
     }
 
     _buildCompact() {
-        this.compactActor = new St.BoxLayout({
-            style_class: 'di-media-compact',
-            x_expand: true,
-            y_align: Clutter.ActorAlign.CENTER,
-        });
+        this._compactBox = new NotchCompactBox('di-media-compact');
         [this._compactArt, this._compactFallback] = this._makeArtBox('di-media-compact-art', COMPACT_ART_SIZE, 12);
         this._compactViz = new AudioVisualizer({x_expand: true, x_align: Clutter.ActorAlign.END});
-        this.compactActor.add_child(this._compactArt);
-        this.compactActor.add_child(this._compactViz);
+        this._compactBox.left.add_child(this._compactArt);
+        this._compactBox.right.add_child(this._compactViz);
+        this.compactActor = this._compactBox.actor;
+        this._compactBox.layout({notchWidth: 0});
+    }
+
+    setNotchWidth(width) {
+        const next = Math.max(0, Math.round(width || 0));
+        if (next === this._notchWidth)
+            return false;
+        this._notchWidth = next;
+        const notched = this._compactBox.layout({notchWidth: next, leftWidth: 24, rightWidth: 28});
+        this.compactSize = notched ?? [132, 32];
+        return true;
     }
 
     _buildBadge() {
