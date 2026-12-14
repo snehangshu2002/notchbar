@@ -153,6 +153,7 @@ export default class DynamicIslandExtension extends Extension {
         };
 
         this._views.dashboard.setShelfEnabled(this._settings.get_boolean('enable-file-shelf'));
+        this._island.setOnClick(event => this._onIslandClicked(event));
         this._island.secondaryActor.setOnClick(() => this._onSplitClicked());
         this._island.setPageActions({
             select: index => this._selectPage(this._pager.pages()[index]?.id),
@@ -161,7 +162,6 @@ export default class DynamicIslandExtension extends Extension {
         this._wireDragDrop();
         this._setupRevealEdge();
 
-        this._signals.connect(this._island, 'button-press-event', (_a, event) => this._onIslandClicked(event));
         this._signals.connect(this._island, 'notify::hover', () => this._onHoverChanged());
         this._signals.connect(this._island, 'scroll-event', (_a, event) => this._onScroll(event));
         this._signals.connect(this._queue, 'changed', () => this._onQueueChanged());
@@ -627,7 +627,12 @@ export default class DynamicIslandExtension extends Extension {
                     : pct < 0.34 ? 'audio-volume-low-symbolic'
                     : pct < 0.67 ? 'audio-volume-medium-symbolic'
                     : 'audio-volume-high-symbolic';
-                Main.osdWindowManager.show(-1, new Gio.ThemedIcon({name: icon}), null, pct, 1);
+                const gicon = new Gio.ThemedIcon({name: icon});
+                // GNOME 49–51 replaced show(-1, ...) with showAll(icon, label, level, maxLevel).
+                if (typeof Main.osdWindowManager.showAll === 'function')
+                    Main.osdWindowManager.showAll(gicon, null, pct, 1);
+                else
+                    Main.osdWindowManager.show(-1, gicon, null, pct, 1);
             }
         } catch (e) {
             console.debug(`notchbar: scroll volume failed: ${e.message}`);
@@ -837,6 +842,7 @@ export default class DynamicIslandExtension extends Extension {
         }
         this._clearMirrors();
         if (this._island) {
+            this._island.setOnClick(null);
             this._island._delegate = null;
             this._island.setSecondary(null);
         }

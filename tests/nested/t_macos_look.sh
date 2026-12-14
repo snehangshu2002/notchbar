@@ -34,11 +34,11 @@ ev "$X Main.overview.hide(); 'ok'" >/dev/null; sleep 0.5; echo "desktop again:";
 
 WAYLAND_DISPLAY=di-nested-$$ GDK_BACKEND=wayland python3 "$HERE/fake_window.py" >$T/win.log 2>&1 & W=$!
 sleep 2.5
-ev "$X const w=global.get_window_actors().find(a => a.meta_window.get_title()==='di-fake-window')?.meta_window; if (w) w.maximize(imports.gi.Meta.MaximizeFlags.BOTH); 'ok'" >/dev/null; sleep 0.4
+ev "$X const w=global.get_window_actors().find(a => a.meta_window.get_title()==='di-fake-window')?.meta_window; if (w) (typeof w.is_maximized === 'function' ? w.maximize() : w.maximize(imports.gi.Meta.MaximizeFlags.BOTH)); 'ok'" >/dev/null; sleep 0.4
 echo "maximized:"; ev "$bar"
 look="$X const tn=i.get_theme_node(); const pn=Main.panel.get_theme_node(); const c=pn.get_background_color(); JSON.stringify({earL:ears._left.visible, earR:ears._right.visible, islandH:Math.round(i.height), panelH:Main.panel.height, notchBorder:tn.get_border_width(imports.gi.St.Side.LEFT), notchShadow:tn.get_box_shadow() !== null, panelBg:[c.red,c.green,c.blue,c.alpha], panelBorderBottom:pn.get_border_width(imports.gi.St.Side.BOTTOM), panelShadow:pn.get_box_shadow() !== null})"
 sleep 0.4; echo "   fused look (ears hidden, black bar, borderless notch at bar height):"; ev "$look"
-ev "$X const w=global.get_window_actors().find(a => a.meta_window.get_title()==='di-fake-window')?.meta_window; if (w) w.unmaximize(imports.gi.Meta.MaximizeFlags.BOTH); 'ok'" >/dev/null; sleep 0.4
+ev "$X const w=global.get_window_actors().find(a => a.meta_window.get_title()==='di-fake-window')?.meta_window; if (w) (typeof w.is_maximized === 'function' ? w.unmaximize() : w.unmaximize(imports.gi.Meta.MaximizeFlags.BOTH)); 'ok'" >/dev/null; sleep 0.4
 echo "unmaximized:"; ev "$bar"
 sleep 0.5; echo "   ears back over the wallpaper:"; ev "$look"
 echo "   expanded notch gets its hairline and shadow back:"

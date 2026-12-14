@@ -32,6 +32,21 @@ export const ANIMATION_STYLES = Object.freeze({
     snappy: {grow: [200, A.EASE_OUT_EXPO], shrink: [220, A.EASE_OUT_EXPO], content: [150, A.EASE_OUT_QUAD]},
 });
 
+// True when `actor` (or an ancestor below `root`) is a child control that owns its own
+// press/click handling. On GNOME 49–51 St.Button and PanelMenu.Button use Clutter.ClickGesture,
+// so presses bubble past them; ignoring them here keeps the island from bouncing or stealing
+// an aborted button press if the pointer drags off the button.
+function isChildControl(root, actor) {
+    for (let a = actor; a && a !== root; a = a.get_parent()) {
+        if (a instanceof St.Button || a instanceof St.Entry || a instanceof St.ScrollBar)
+            return true;
+        if (typeof Clutter.ClickGesture === 'function' &&
+            a.get_actions?.().some(act => act instanceof Clutter.ClickGesture))
+            return true;
+    }
+    return false;
+}
+
 export const Island = GObject.registerClass(
 class Island extends St.Widget {
     _init(settings, options = {}) {
@@ -88,7 +103,7 @@ class Island extends St.Widget {
         }
         this.add_child(this._privacyDots);
 
-        // Page switcher: ‹ dots ›. Buttons stop the press, so using them never toggles the island.
+        // Page switcher: ‹ dots ›. Child buttons handle their own clicks without toggling the island.
         this._pageActions = null;
         this._dots = new St.BoxLayout({
             style_class: 'di-island-dots',
@@ -131,14 +146,42 @@ class Island extends St.Widget {
         this._signals.connect(global.workspace_manager, 'active-workspace-changed', () => this._onMonitorContextChanged());
         this._signals.connect(Main.screenshotUI, 'notify::visible', () => this.setHidden('screenshot', Main.screenshotUI.visible));
         this._signals.connect(this, 'notify::hover', () => this._onHoverChanged());
-        this._signals.connect(this, 'button-press-event', () => {
-            if (this._interactive) this.pressFeedback();
-            return Clutter.EVENT_PROPAGATE;
-        });
-        this._signals.connect(this, 'button-release-event', () => {
-            this._releaseFeedback();
-            return Clutter.EVENT_PROPAGATE;
-        });
+        this._onClick = null;
+        this._clickGesture = null;
+        if (typeof Clutter.ClickGesture === 'function') {
+            // GNOME 49–51: St.Button, PanelMenu.Button, St.ScrollBar and DND use Clutter.Gesture.
+            // Stopping button-press-event on an ancestor cancels every descendant gesture in
+            // Mutter's clutter_sprite_propagate_event(), breaking every button inside the island.
+            // Using Clutter.ClickGesture on the island participates in gesture negotiation instead.
+            this._clickGesture = new Clutter.ClickGesture();
+            this._clickGesture.set_cancel_threshold(-1);
+            this._signals.connect(this._clickGesture, 'should-handle-sequence', (_g, event) =>
+                Boolean(this._onClick && this.reactive &&
+                    !isChildControl(this, global.stage.get_event_actor(event))));
+            this._signals.connect(this._clickGesture, 'notify::pressed', () => {
+                if (this._clickGesture.pressed) {
+                    if (this._interactive)
+                        this.pressFeedback();
+                } else {
+                    this._releaseFeedback();
+                }
+            });
+            this._signals.connect(this._clickGesture, 'recognize', () => {
+                const button = this._clickGesture.get_button();
+                this._onClick?.({get_button: () => button});
+            });
+            this.add_action(this._clickGesture);
+        } else {
+            this._signals.connect(this, 'button-press-event', (_a, event) => {
+                if (this._interactive)
+                    this.pressFeedback();
+                return this._onClick ? this._onClick(event) : Clutter.EVENT_PROPAGATE;
+            });
+            this._signals.connect(this, 'button-release-event', () => {
+                this._releaseFeedback();
+                return Clutter.EVENT_PROPAGATE;
+            });
+        }
 
         Main.layoutManager.addTopChrome(this, {affectsStruts: false, trackFullscreen: true});
         this._ears = new NotchEars(this);
@@ -222,6 +265,10 @@ class Island extends St.Widget {
     // actions: {select(index), step(direction)}; the island only knows page positions.
     setPageActions(actions) {
         this._pageActions = actions;
+    }
+
+    setOnClick(cb) {
+        this._onClick = cb ?? null;
     }
 
     setPages(count, index, show) {
@@ -530,8 +577,13 @@ class Island extends St.Widget {
 
     destroy() {
         this._pageActions = null;
+        this._onClick = null;
         this._clearPressTimer();
         this._signals.destroy();
+        if (this._clickGesture) {
+            this.remove_action(this._clickGesture);
+            this._clickGesture = null;
+        }
         for (const dot of Object.values(this._privacyDotMap))
             dot.remove_all_transitions();
         this._fade.clear();

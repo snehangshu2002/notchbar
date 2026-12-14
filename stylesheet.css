@@ -2265,7 +2265,9 @@
 .panel-menu.di-qs .quick-toggle,
 .panel-menu.di-qs .quick-toggle:focus,
 .panel-menu.di-qs .quick-menu-toggle .quick-toggle-arrow,
-.panel-menu.di-qs .quick-menu-toggle .quick-toggle-arrow:focus {
+.panel-menu.di-qs .quick-menu-toggle .quick-toggle-arrow:focus,
+.panel-menu.di-qs .quick-toggle-has-menu .quick-toggle-menu-button,
+.panel-menu.di-qs .quick-toggle-has-menu .quick-toggle-menu-button:focus {
     color: #fff !important;
     background-color: rgba(255, 255, 255, 0.08) !important;
     box-shadow: none !important;
@@ -2274,12 +2276,17 @@
 .panel-menu.di-qs .quick-toggle:hover,
 .panel-menu.di-qs .quick-toggle:focus:hover,
 .panel-menu.di-qs .quick-menu-toggle .quick-toggle-arrow:hover,
-.panel-menu.di-qs .quick-menu-toggle .quick-toggle-arrow:focus:hover {
+.panel-menu.di-qs .quick-menu-toggle .quick-toggle-arrow:focus:hover,
+.panel-menu.di-qs .quick-toggle-has-menu .quick-toggle-menu-button:hover,
+.panel-menu.di-qs .quick-toggle-has-menu .quick-toggle-menu-button:focus:hover {
     background-color: rgba(255, 255, 255, 0.16) !important;
 }
 
 .panel-menu.di-qs .quick-toggle:active,
-.panel-menu.di-qs .quick-menu-toggle .quick-toggle-arrow:active {
+.panel-menu.di-qs .quick-menu-toggle .quick-toggle-arrow:active,
+.panel-menu.di-qs .quick-toggle-has-menu .quick-toggle-menu-button:active,
+.panel-menu.di-qs .quick-toggle-has-menu .quick-toggle-menu-button:active:hover,
+.panel-menu.di-qs .quick-toggle-has-menu .quick-toggle-menu-button:active:focus {
     background-color: rgba(255, 255, 255, 0.22) !important;
 }
 
@@ -2288,7 +2295,11 @@
 .panel-menu.di-qs .quick-toggle:active:checked,
 .panel-menu.di-qs .quick-menu-toggle .quick-toggle-arrow:checked,
 .panel-menu.di-qs .quick-menu-toggle .quick-toggle-arrow:focus:checked,
-.panel-menu.di-qs .quick-menu-toggle .quick-toggle-arrow:active:checked {
+.panel-menu.di-qs .quick-menu-toggle .quick-toggle-arrow:active:checked,
+.panel-menu.di-qs .quick-toggle-has-menu .quick-toggle-menu-button:checked,
+.panel-menu.di-qs .quick-toggle-has-menu .quick-toggle-menu-button:focus:checked,
+.panel-menu.di-qs .quick-toggle-has-menu .quick-toggle-menu-button:active:checked,
+.panel-menu.di-qs .quick-toggle-has-menu .quick-toggle-menu-button:active:focus:checked {
     color: #000 !important;
     background-color: #fff !important;
 }
@@ -2297,7 +2308,10 @@
 .panel-menu.di-qs .quick-toggle:focus:hover:checked,
 .panel-menu.di-qs .quick-toggle:active:hover:checked,
 .panel-menu.di-qs .quick-menu-toggle .quick-toggle-arrow:hover:checked,
-.panel-menu.di-qs .quick-menu-toggle .quick-toggle-arrow:focus:hover:checked {
+.panel-menu.di-qs .quick-menu-toggle .quick-toggle-arrow:focus:hover:checked,
+.panel-menu.di-qs .quick-toggle-has-menu .quick-toggle-menu-button:hover:checked,
+.panel-menu.di-qs .quick-toggle-has-menu .quick-toggle-menu-button:focus:hover:checked,
+.panel-menu.di-qs .quick-toggle-has-menu .quick-toggle-menu-button:active:hover:checked {
     color: #000 !important;
     background-color: rgba(255, 255, 255, 0.86) !important;
 }
@@ -2321,6 +2335,15 @@
 
 .panel-menu.di-qs .quick-menu-toggle .quick-toggle-arrow:checked {
     border-color: rgba(0, 0, 0, 0.15) !important;
+}
+
+/* GNOME 48+ draws the divider as a .quick-toggle-separator widget instead of an arrow border. */
+.panel-menu.di-qs .quick-toggle-has-menu .quick-toggle-separator {
+    background-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+.panel-menu.di-qs .quick-toggle-has-menu:checked .quick-toggle-separator {
+    background-color: rgba(0, 0, 0, 0.15) !important;
 }
 
 /* Top row: battery, screenshot, settings, lock, power. Scoped to the system item: the

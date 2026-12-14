@@ -4,14 +4,15 @@
 
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
-import St from 'gi://St';
+
+import {animationsEnabled} from '../../../core/compat.js';
 
 export const SLIDE_DURATION = 260;
 export const EASE_OUT_CUBIC = Clutter.AnimationMode.EASE_OUT_CUBIC;
 
 // False when the user turned animations off (or reduced motion): callers then snap.
 export function animationsOn() {
-    return St.Settings.get().enable_animations;
+    return animationsEnabled();
 }
 
 // Clutter's own implicit animation, without `ease`'s callbacks and bookkeeping: a later change
