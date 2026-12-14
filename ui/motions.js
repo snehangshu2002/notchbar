@@ -7,6 +7,8 @@
 import Clutter from 'gi://Clutter';
 import St from 'gi://St';
 
+import {animationsEnabled} from '../core/compat.js';
+
 // Short, one-shot nudges for an alert's icon as it appears: steps of [values, ms, easing]. Transforms only, so
 // nothing is laid out or restyled again. None is longer than 500 ms and none loops.
 const MOTIONS = {
@@ -68,7 +70,7 @@ export function playMotion(actor, motion, {delay = 0} = {}) {
         actor.remove_transition(name);
 
     const steps = MOTIONS[motion];
-    if (!steps || !St.Settings.get().enable_animations) {
+    if (!steps || !animationsEnabled()) {
         actor.set(REST);
         return;
     }

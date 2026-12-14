@@ -18,7 +18,9 @@ echo "-- real click opens the dashboard"; clickAt $(xy); ev "$state"
 echo "-- click inside the dashboard (calendar side) keeps it open"
 ev "$X const [x,y]=i.get_transformed_position(); global._p=[Math.round(x+120), Math.round(y+200)]; 'ok'" >/dev/null
 clickAt $(ev "$X global._p.join(' ')" | grep -o "[0-9]* [0-9]*"); ev "$state"
-echo "-- System tab turns on detailed sampling"; ev "$X v._showTab('system'); 'ok'" >/dev/null; sleep 2.5; ev "$state"
+echo "-- real click on System tab switches to it and turns on detailed sampling"
+ev "$X const b=v._tabButtons.system; const [x,y]=b.get_transformed_position(); global._p=[Math.round(x+b.width/2), Math.round(y+b.height/2)]; 'ok'" >/dev/null
+clickAt $(ev "$X global._p.join(' ')" | grep -o "[0-9]* [0-9]*"); sleep 2.5; ev "$state"
 echo "-- click outside closes it and stops detailed sampling"; clickAt 200 600; sleep 2.2; ev "$state"
 
 echo "-- tray: add a fake indicator, then move tray icons into the island"

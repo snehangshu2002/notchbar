@@ -3,7 +3,7 @@ import GLib from 'gi://GLib';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
-import {VERTICAL} from '../../core/compat.js';
+import {VERTICAL, animationsEnabled} from '../../core/compat.js';
 import {icon} from './dashboard/motion.js';
 import {PER_ROW, buildChoices, buildConfirm, buildEntry} from './promptControls.js';
 
@@ -153,7 +153,7 @@ export class PromptView {
 
     // A small sideways shake: the way a password field says "no". Skipped with reduced motion.
     _shake() {
-        if (!St.Settings.get().enable_animations)
+        if (!animationsEnabled())
             return;
         const steps = [10, -8, 5, 0];
         const next = i => {
