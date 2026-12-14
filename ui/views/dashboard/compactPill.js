@@ -1,7 +1,7 @@
 import Clutter from 'gi://Clutter';
 import St from 'gi://St';
 
-import {NotchCompactBox} from '../notchCompact.js';
+import {NotchCompactBox} from '../../notchCompact.js';
 import {MascotBot} from '../mascotBot.js';
 import {makeGlyph} from './graph.js';
 import {formatPercent, NO_VALUE} from './format.js';
