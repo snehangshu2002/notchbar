@@ -276,8 +276,8 @@ class Island extends St.Widget {
         this._onClick = cb ?? null;
     }
 
-    _activeNotch() {
-        return this._hardwareNotch?.forMonitor(this._targetMonitor()) ?? ZERO_NOTCH;
+    _activeNotch(monitor = this._targetMonitor()) {
+        return this._hardwareNotch?.forMonitor(monitor) ?? ZERO_NOTCH;
     }
 
     _wrapNotch() {
@@ -305,6 +305,7 @@ class Island extends St.Widget {
     }
 
     refreshNotch() {
+        this._morph.retarget();
         this._reposition();
     }
 
@@ -541,7 +542,7 @@ class Island extends St.Widget {
             splitWidth: this._split.targetWidth,
             splitHeight: this._split.targetHeight,
             splitGap: SPLIT_GAP,
-            notch: this._activeNotch(),
+            notch: this._activeNotch(monitor),
         });
     }
 

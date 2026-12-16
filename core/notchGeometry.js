@@ -188,7 +188,8 @@ export function computeIslandPosition({
 }) {
     const notchH = notch?.height > 0 ? notch.height : 0;
     const y = style === 'notch' ? monitor.y : monitor.y + notchH + topMargin;
-    const total = width + (splitWidth > 0 ? splitGap + splitWidth : 0);
+    const wrapPhysicalNotch = style === 'notch' && (notch?.width > 0);
+    const total = !wrapPhysicalNotch && splitWidth > 0 ? width + splitGap + splitWidth : width;
     const x = Math.round(monitor.x + (monitor.width - total) / 2);
     const splitX = x + Math.round(width) + (splitWidth > 0 ? splitGap : 0);
     const splitY = Math.round(y + (height - splitHeight) / 2);

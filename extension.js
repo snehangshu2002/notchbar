@@ -174,7 +174,10 @@ export default class DynamicIslandExtension extends Extension {
         this._signals.connect(this._island, 'captured-event', (_a, event) => this._onGrabbedEvent(event));
         this._signals.connect(this._settings, 'changed::expand-on-hover', () => this._onHoverChanged());
         this._signals.connect(this._settings, 'changed::auto-hide-idle', () => this._applyState());
-        this._signals.connect(this._settings, 'changed::island-style', () => this._applyState());
+        this._signals.connect(this._settings, 'changed::island-style', () => {
+            this._syncMirrors();
+            this._applyState();
+        });
         this._signals.connect(this._settings, 'changed::enable-file-shelf', () =>
             this._views.dashboard.setShelfEnabled(this._settings.get_boolean('enable-file-shelf')));
         this._signals.connect(this._settings, 'changed::monitor-mode', () => this._syncMirrors());
@@ -183,6 +186,12 @@ export default class DynamicIslandExtension extends Extension {
         this._signals.connect(Main.layoutManager, 'monitors-changed', () => {
             this._positionRevealEdge();
             this._syncMirrors();
+        });
+        this._signals.connect(St.ThemeContext.get_for_stage(global.stage), 'changed', () => {
+            if (this._island.wrapNotchWidth > 0)
+                this._applyState();
+            if (this._mirrors.some(m => m.box))
+                this._updateMirrors();
         });
 
         this._mpris = new MprisProvider(this._queue);
@@ -235,10 +244,9 @@ export default class DynamicIslandExtension extends Extension {
                 const frame = this._island.expandedFrame(this._views.dashboard.expandedSize);
                 const notch = this._island.activeNotch;
                 const isPill = this._settings.get_string('island-style') === 'pill';
-                const topOffset = isPill
-                    ? notch.height + this._settings.get_int('top-margin')
-                    : Math.max(panelH, frame.topInset);
-                const bottom = isPill ? topOffset + frame.height : frame.height;
+                const islandTop = isPill ? notch.height + this._settings.get_int('top-margin') : 0;
+                const topOffset = Math.max(panelH, isPill ? islandTop : frame.topInset);
+                const bottom = islandTop + frame.height;
                 return {
                     visible: true,
                     x: Math.round(mon.x + (mon.width - frame.width) / 2),
@@ -444,7 +452,7 @@ export default class DynamicIslandExtension extends Extension {
             if (wrapW > 0) {
                 box = new NotchCompactBox('di-dash-compact');
                 box.right.add_child(label);
-                const size = box.layout({notchWidth: wrapW, leftWidth: 0, rightWidth: 72});
+                const size = box.layout({notchWidth: wrapW, leftWidth: 0, rightWidth: 72, leftVisible: false});
                 island.setContent(box.actor);
                 island.collapse(size);
             } else {
@@ -472,8 +480,19 @@ export default class DynamicIslandExtension extends Extension {
             return;
         const dash = this._queue.get('dashboard');
         const text = dash?.data?.time ?? '';
-        for (const m of this._mirrors)
+        for (const m of this._mirrors) {
             m.label.text = text;
+            if (m.box) {
+                const size = m.box.layout({
+                    notchWidth: m.island.wrapNotchWidth,
+                    leftWidth: 0,
+                    rightWidth: 72,
+                    leftVisible: false,
+                });
+                if (size)
+                    m.island.collapse(size);
+            }
+        }
     }
 
     _displayed() {
@@ -829,6 +848,8 @@ export default class DynamicIslandExtension extends Extension {
             island.collapse(view.compactSize);
         // After the shape is retargeted, so the content slides the way it grows or shrinks.
         island.setContent(mainActor);
+        if (wrapW > 0 && view && !expanded && view.setNotchWidth?.(wrapW))
+            island.collapse(view.compactSize);
         this._syncGrab();
     }
 

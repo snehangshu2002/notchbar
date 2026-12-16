@@ -56,11 +56,13 @@ export class VoiceView {
 
     setNotchWidth(width) {
         const next = Math.max(0, Math.round(width || 0));
-        if (next === this._notchWidth)
+        if (next === 0 && this._notchWidth === 0)
             return false;
+        const [prevW, prevH] = this.compactSize;
         this._notchWidth = next;
         this._notchedSize = this._compactBox.layout({notchWidth: next, leftWidth: 20, rightWidth: 104});
-        return true;
+        const [nextW, nextH] = this.compactSize;
+        return nextW !== prevW || nextH !== prevH;
     }
 
     _build() {

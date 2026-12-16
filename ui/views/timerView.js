@@ -46,12 +46,13 @@ export class TimerView {
 
     setNotchWidth(width) {
         const next = Math.max(0, Math.round(width || 0));
-        if (next === this._notchWidth)
+        if (next === 0 && this._notchWidth === 0)
             return false;
+        const [prevW, prevH] = this.compactSize;
         this._notchWidth = next;
         const notched = this._compactBox.layout({notchWidth: next, leftWidth: 22, rightWidth: 54});
         this.compactSize = notched ?? [115, 32];
-        return true;
+        return this.compactSize[0] !== prevW || this.compactSize[1] !== prevH;
     }
 
     _buildCompact() {

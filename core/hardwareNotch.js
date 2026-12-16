@@ -5,6 +5,7 @@ import GLib from 'gi://GLib';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {
+    matchAppleNotchModel,
     parseBigEndianU32,
     parseCompatible,
     parseShowNotchParam,
@@ -18,6 +19,7 @@ const DT_COMPATIBLE_PATH = `${DT_BASE}/compatible`;
 const DT_DCP_ALIAS_PATH = `${DT_BASE}/aliases/dcp`;
 const DT_SOC_PATH = `${DT_BASE}/soc`;
 const BUILTIN_CONNECTOR_NAMES = ['eDP-1', 'eDP-0', 'eDP1', 'LVDS-1', 'DSI-1', 'eDP-2'];
+const ZERO_NOTCH = Object.freeze({width: 0, height: 0});
 
 function loadFileBytes(path, cancellable) {
     return new Promise(resolve => {
@@ -89,17 +91,91 @@ export class HardwareNotch {
         this._signals = new SignalTracker();
         this._cancellable = new Gio.Cancellable();
         this._destroyed = false;
+        this._cache = new Map();
         this._detected = {
             showNotch: null,
             compatible: [],
             physicalHeight: 0,
         };
 
-        for (const key of ['hardware-notch-mode', 'hardware-notch-width', 'hardware-notch-height'])
-            this._signals.connect(settings, `changed::${key}`, () => this._onChange?.());
-        this._signals.connect(Main.layoutManager, 'monitors-changed', () => this._onChange?.());
+        this._readSettings();
+        this._rebuildCache();
+
+        for (const key of ['hardware-notch-mode', 'hardware-notch-width', 'hardware-notch-height']) {
+            this._signals.connect(settings, `changed::${key}`, () => {
+                this._readSettings();
+                this._rebuildCache();
+                this._onChange?.();
+            });
+        }
+        this._signals.connect(Main.layoutManager, 'monitors-changed', () => {
+            this._rebuildCache();
+            this._onChange?.();
+        });
 
         this._probe().catch(e => console.debug(`notchbar: hardware notch probe failed: ${e.message}`));
+    }
+
+    _readSettings() {
+        this._mode = this._settings.get_string('hardware-notch-mode');
+        this._overrideWidth = this._settings.get_int('hardware-notch-width');
+        this._overrideHeight = this._settings.get_int('hardware-notch-height');
+    }
+
+    _rebuildCache() {
+        this._cache.clear();
+        if (this._mode === 'off')
+            return;
+        if (this._mode === 'auto') {
+            if (this._detected.showNotch === false)
+                return;
+            const hasEvidence = this._detected.showNotch === true ||
+                this._detected.physicalHeight > 0 ||
+                Boolean(matchAppleNotchModel(this._detected.compatible));
+            if (!hasEvidence)
+                return;
+        }
+
+        const monitors = Main.layoutManager.monitors ?? [];
+        if (monitors.length === 0)
+            return;
+
+        const builtinOff = this._isBuiltinDisplayOff();
+        const builtinIdx = builtinOff ? -1 : this.builtinMonitorIndex();
+        const primaryIdx = Main.layoutManager.primaryMonitor?.index ?? 0;
+
+        for (const monitor of monitors) {
+            if (!monitor || monitor.width <= 0)
+                continue;
+
+            let scale = monitor.geometry_scale || 1;
+            try {
+                const displayScale = global.display?.get_monitor_scale?.(monitor.index);
+                if (displayScale > 0)
+                    scale = displayScale;
+            } catch {
+                // Fall back to LayoutManager's geometry_scale.
+            }
+
+            let isBuiltinMonitor = false;
+            if (this._mode === 'on')
+                isBuiltinMonitor = builtinIdx >= 0 ? monitor.index === builtinIdx : monitor.index === primaryIdx;
+            else if (this._mode === 'auto' && !builtinOff)
+                isBuiltinMonitor = builtinIdx >= 0 ? monitor.index === builtinIdx : monitor.index === primaryIdx;
+
+            const resolved = resolveHardwareNotch({
+                mode: this._mode,
+                overrideWidth: this._overrideWidth,
+                overrideHeight: this._overrideHeight,
+                detected: this._detected,
+                isBuiltinMonitor,
+                monitorWidth: monitor.width,
+                monitorHeight: monitor.height,
+                scale,
+            });
+            if (resolved.width > 0 && resolved.height > 0)
+                this._cache.set(monitor.index, Object.freeze(resolved));
+        }
     }
 
     async _probe() {
@@ -147,8 +223,10 @@ export class HardwareNotch {
         const compatChanged = prev.compatible.join('\0') !== compatible.join('\0');
         const changed = prev.showNotch !== showNotch || prev.physicalHeight !== physicalHeight || compatChanged;
         this._detected = {showNotch, compatible, physicalHeight};
-        if (changed)
+        if (changed) {
+            this._rebuildCache();
             this._onChange?.();
+        }
     }
 
     _monitorManager() {
@@ -194,41 +272,8 @@ export class HardwareNotch {
 
     forMonitor(monitor) {
         if (!monitor || monitor.width <= 0)
-            return {width: 0, height: 0};
-
-        const mode = this._settings.get_string('hardware-notch-mode');
-        const overrideWidth = this._settings.get_int('hardware-notch-width');
-        const overrideHeight = this._settings.get_int('hardware-notch-height');
-
-        let scale = monitor.geometry_scale || 1;
-        try {
-            const displayScale = global.display?.get_monitor_scale?.(monitor.index);
-            if (displayScale > 0)
-                scale = displayScale;
-        } catch {
-            // Fall back to LayoutManager's geometry_scale.
-        }
-
-        const builtinIdx = this.builtinMonitorIndex();
-        const primaryIdx = Main.layoutManager.primaryMonitor?.index ?? 0;
-        let isBuiltinMonitor = false;
-        if (mode === 'on') {
-            isBuiltinMonitor = builtinIdx >= 0 ? monitor.index === builtinIdx : monitor.index === primaryIdx;
-        } else if (mode === 'auto') {
-            if (!this._isBuiltinDisplayOff())
-                isBuiltinMonitor = builtinIdx >= 0 ? monitor.index === builtinIdx : monitor.index === primaryIdx;
-        }
-
-        return resolveHardwareNotch({
-            mode,
-            overrideWidth,
-            overrideHeight,
-            detected: this._detected,
-            isBuiltinMonitor,
-            monitorWidth: monitor.width,
-            monitorHeight: monitor.height,
-            scale,
-        });
+            return ZERO_NOTCH;
+        return this._cache.get(monitor.index) ?? ZERO_NOTCH;
     }
 
     get detected() {
@@ -245,6 +290,7 @@ export class HardwareNotch {
         this._destroyed = true;
         this._cancellable?.cancel();
         this._cancellable = null;
+        this._cache.clear();
         this._signals.destroy();
         this._onChange = null;
         this._settings = null;

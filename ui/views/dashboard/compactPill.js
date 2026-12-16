@@ -75,7 +75,7 @@ export class CompactPill {
 
     setNotchWidth(width) {
         const next = Math.max(0, Math.round(width || 0));
-        if (next === this._notchWidth)
+        if (next === 0 && this._notchWidth === 0)
             return false;
         const [prevW, prevH] = this.size;
         this._notchWidth = next;

@@ -6,6 +6,7 @@ import {computeCompactWingSize} from '../core/notchGeometry.js';
 
 export const COMPACT_OUTER_PAD = 12;
 export const COMPACT_INNER_GAP = 10;
+const MAX_WING_CONTENT_WIDTH = 220;
 
 // Wraps a compact view's left and right halves so they render normally on rectangular
 // monitors and split into symmetric left/right wings flanking a dead-zone gap when a
@@ -55,6 +56,15 @@ export class NotchCompactBox {
         this.actor.add_child(this._rightSlot);
     }
 
+    _measureWing(box, floor, visible = true) {
+        if (!visible)
+            return 0;
+        if (!this.actor.get_stage())
+            return floor;
+        const [, nat] = box.get_preferred_width(-1);
+        return Math.min(MAX_WING_CONTENT_WIDTH, Math.max(floor, Math.ceil(nat)));
+    }
+
     // Configures slots for normal (notchWidth <= 0) or symmetric-wing (notchWidth > 0) mode.
     // Returns [width, height] when notched, or null so callers keep their normal size.
     layout({
@@ -80,9 +90,11 @@ export class NotchCompactBox {
             return null;
         }
 
+        const measuredLeft = this._measureWing(this.left, leftWidth, leftVisible);
+        const measuredRight = this._measureWing(this.right, rightWidth, true);
         const metrics = computeCompactWingSize(
-            leftWidth,
-            rightWidth,
+            measuredLeft,
+            measuredRight,
             {width: notchWidth, height: minHeight},
             {outerPad: COMPACT_OUTER_PAD, innerGap: COMPACT_INNER_GAP, minHeight}
         );

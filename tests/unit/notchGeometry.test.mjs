@@ -214,7 +214,8 @@ ok(() => {
     assert.equal(narrow.topInset, 38);
 });
 
-// computeIslandPosition — notch style stays y=0, pill style drops below physical notch
+// computeIslandPosition — notch style stays y=0 (and keeps physical-notch wings centered with split),
+// while pill style drops below physical notch and centers island + split together
 ok(() => {
     const mon = {x: 0, y: 0, width: 1512, height: 982};
     const notch = {width: 185, height: 37};
@@ -222,6 +223,36 @@ ok(() => {
     const docked = computeIslandPosition({monitor: mon, width: 560, height: 367, style: 'notch', topMargin: 6, notch});
     assert.equal(docked.y, 0);
     assert.equal(docked.x, Math.round((1512 - 560) / 2));
+
+    const notchedSplit = computeIslandPosition({
+        monitor: mon,
+        width: 420,
+        height: 37,
+        style: 'notch',
+        topMargin: 6,
+        splitWidth: 34,
+        splitHeight: 34,
+        splitGap: 8,
+        notch,
+    });
+    assert.equal(notchedSplit.y, 0);
+    assert.equal(notchedSplit.x, Math.round((1512 - 420) / 2));
+    assert.equal(notchedSplit.splitX, notchedSplit.x + 420 + 8);
+
+    const flatNotchSplit = computeIslandPosition({
+        monitor: mon,
+        width: 200,
+        height: 32,
+        style: 'notch',
+        topMargin: 6,
+        splitWidth: 34,
+        splitHeight: 34,
+        splitGap: 8,
+        notch: {width: 0, height: 0},
+    });
+    assert.equal(flatNotchSplit.y, 0);
+    assert.equal(flatNotchSplit.x, Math.round((1512 - (200 + 8 + 34)) / 2));
+    assert.equal(flatNotchSplit.splitX, flatNotchSplit.x + 200 + 8);
 
     const pill = computeIslandPosition({
         monitor: mon,
@@ -235,6 +266,7 @@ ok(() => {
         notch,
     });
     assert.equal(pill.y, 37 + 6);
+    assert.equal(pill.x, Math.round((1512 - (200 + 8 + 34)) / 2));
     assert.equal(pill.splitX, pill.x + 200 + 8);
     assert.equal(pill.splitY, 43 - 1);
 });
