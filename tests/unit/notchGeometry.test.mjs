@@ -64,6 +64,7 @@ ok(() => {
     assert.equal(inferNotchHeightFromAspect(1728, 1117), 37);
     assert.equal(inferNotchHeightFromAspect(1280, 832), 32);
     assert.equal(inferNotchHeightFromAspect(1440, 932), 32);
+    assert.equal(inferNotchHeightFromAspect(3024, 1964), 74);
     assert.equal(inferNotchHeightFromAspect(1512, 945), 0);
     assert.equal(inferNotchHeightFromAspect(1920, 1080), 0);
     assert.equal(inferNotchHeightFromAspect(2560, 1440), 0);

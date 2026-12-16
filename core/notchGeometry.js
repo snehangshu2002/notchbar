@@ -70,7 +70,7 @@ export function inferNotchHeightFromAspect(monitorWidth, monitorHeight) {
     if (!(monitorWidth > 0 && monitorHeight > 0))
         return 0;
     const excess = Math.round(monitorHeight - (monitorWidth * 10) / 16);
-    return excess >= 20 && excess <= 60 ? excess : 0;
+    return excess >= 20 && excess <= MAX_NOTCH_HEIGHT ? excess : 0;
 }
 
 export function estimateNotchWidthPx(monitorWidth, scale, compatibleTokens) {

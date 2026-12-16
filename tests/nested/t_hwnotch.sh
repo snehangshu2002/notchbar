@@ -9,9 +9,8 @@ echo "-- enable manual hardware notch (200x38) in notch mode"
 ev "$X e._settings.set_string('island-style', 'notch'); e._settings.set_string('hardware-notch-mode', 'on'); e._settings.set_int('hardware-notch-width', 200); e._settings.set_int('hardware-notch-height', 38); 'ok'" >/dev/null
 sleep 0.8; ev "$state"
 
-echo "-- localized longer date widens wings dynamically while clearing notch"
-ev "$X d._compact.update('12:59 PM', null, 'Mi., 30. Sept.'); e._applyState(); 'ok'" >/dev/null
-sleep 0.8; ev "$state"
+echo "-- localized longer date widens wings dynamically without clipping"
+ev "$X const before=d.compactSize[0]; d._compact.update('12:59 PM', null, 'Mittwoch, 30. Sept.'); e._applyState(); JSON.stringify({before, after:d.compactSize[0], grew:d.compactSize[0]>before})"
 
 echo "-- expanded dashboard stays y=0 and pushes content below 38px notch"
 ev "$X e._onIslandClicked(null); 'ok'" >/dev/null; sleep 0.8; ev "$state"

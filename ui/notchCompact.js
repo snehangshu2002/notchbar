@@ -62,7 +62,8 @@ export class NotchCompactBox {
         if (!this.actor.get_stage())
             return floor;
         const [, nat] = box.get_preferred_width(-1);
-        return Math.min(MAX_WING_CONTENT_WIDTH, Math.max(floor, Math.ceil(nat)));
+        const measured = Number.isFinite(nat) ? Math.ceil(nat) : 0;
+        return Math.min(MAX_WING_CONTENT_WIDTH, Math.max(floor, measured));
     }
 
     // Configures slots for normal (notchWidth <= 0) or symmetric-wing (notchWidth > 0) mode.
@@ -78,6 +79,7 @@ export class NotchCompactBox {
     } = {}) {
         if (notchWidth <= 0) {
             this.actor.remove_style_class_name('di-notch-wrapped');
+            this.actor.x_align = Clutter.ActorAlign.FILL;
             this._gap.visible = false;
             this._gap.width = 0;
             this._leftSlot.visible = Boolean(leftVisible);
@@ -100,6 +102,7 @@ export class NotchCompactBox {
         );
 
         this.actor.add_style_class_name('di-notch-wrapped');
+        this.actor.x_align = Clutter.ActorAlign.CENTER;
         this._leftSlot.visible = true;
         this._leftSlot.width = metrics.wingContentWidth;
         this._leftSlot.x_expand = false;

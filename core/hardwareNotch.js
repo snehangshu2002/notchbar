@@ -104,14 +104,13 @@ export class HardwareNotch {
         for (const key of ['hardware-notch-mode', 'hardware-notch-width', 'hardware-notch-height']) {
             this._signals.connect(settings, `changed::${key}`, () => {
                 this._readSettings();
-                this._rebuildCache();
-                this._onChange?.();
+                if (this._rebuildCache())
+                    this._onChange?.();
             });
         }
-        this._signals.connect(Main.layoutManager, 'monitors-changed', () => {
-            this._rebuildCache();
-            this._onChange?.();
-        });
+        // HardwareNotch connects before Island and extension.js, so rebuilding here ensures
+        // downstream monitors-changed handlers read fresh cached geometry without duplicate work.
+        this._signals.connect(Main.layoutManager, 'monitors-changed', () => this._rebuildCache());
 
         this._probe().catch(e => console.debug(`notchbar: hardware notch probe failed: ${e.message}`));
     }
@@ -123,59 +122,75 @@ export class HardwareNotch {
     }
 
     _rebuildCache() {
-        this._cache.clear();
-        if (this._mode === 'off')
-            return;
-        if (this._mode === 'auto') {
-            if (this._detected.showNotch === false)
+        const next = new Map();
+        const populate = () => {
+            if (this._mode === 'off')
                 return;
-            const hasEvidence = this._detected.showNotch === true ||
-                this._detected.physicalHeight > 0 ||
-                Boolean(matchAppleNotchModel(this._detected.compatible));
-            if (!hasEvidence)
-                return;
-        }
-
-        const monitors = Main.layoutManager.monitors ?? [];
-        if (monitors.length === 0)
-            return;
-
-        const builtinOff = this._isBuiltinDisplayOff();
-        const builtinIdx = builtinOff ? -1 : this.builtinMonitorIndex();
-        const primaryIdx = Main.layoutManager.primaryMonitor?.index ?? 0;
-
-        for (const monitor of monitors) {
-            if (!monitor || monitor.width <= 0)
-                continue;
-
-            let scale = monitor.geometry_scale || 1;
-            try {
-                const displayScale = global.display?.get_monitor_scale?.(monitor.index);
-                if (displayScale > 0)
-                    scale = displayScale;
-            } catch {
-                // Fall back to LayoutManager's geometry_scale.
+            if (this._mode === 'auto') {
+                if (this._detected.showNotch === false)
+                    return;
+                const hasEvidence = this._detected.showNotch === true ||
+                    this._detected.physicalHeight > 0 ||
+                    Boolean(matchAppleNotchModel(this._detected.compatible));
+                if (!hasEvidence)
+                    return;
             }
 
-            let isBuiltinMonitor = false;
-            if (this._mode === 'on')
-                isBuiltinMonitor = builtinIdx >= 0 ? monitor.index === builtinIdx : monitor.index === primaryIdx;
-            else if (this._mode === 'auto' && !builtinOff)
-                isBuiltinMonitor = builtinIdx >= 0 ? monitor.index === builtinIdx : monitor.index === primaryIdx;
+            const monitors = Main.layoutManager.monitors ?? [];
+            if (monitors.length === 0)
+                return;
 
-            const resolved = resolveHardwareNotch({
-                mode: this._mode,
-                overrideWidth: this._overrideWidth,
-                overrideHeight: this._overrideHeight,
-                detected: this._detected,
-                isBuiltinMonitor,
-                monitorWidth: monitor.width,
-                monitorHeight: monitor.height,
-                scale,
-            });
-            if (resolved.width > 0 && resolved.height > 0)
-                this._cache.set(monitor.index, Object.freeze(resolved));
+            const builtinOff = this._isBuiltinDisplayOff();
+            const builtinIdx = builtinOff ? -1 : this.builtinMonitorIndex();
+            const primaryIdx = Main.layoutManager.primaryMonitor?.index ?? 0;
+
+            for (const monitor of monitors) {
+                if (!monitor || monitor.width <= 0)
+                    continue;
+
+                let scale = monitor.geometry_scale || 1;
+                try {
+                    const displayScale = global.display?.get_monitor_scale?.(monitor.index);
+                    if (displayScale > 0)
+                        scale = displayScale;
+                } catch {
+                    // Fall back to LayoutManager's geometry_scale.
+                }
+
+                let isBuiltinMonitor = false;
+                if (this._mode === 'on')
+                    isBuiltinMonitor = builtinIdx >= 0 ? monitor.index === builtinIdx : monitor.index === primaryIdx;
+                else if (this._mode === 'auto' && !builtinOff)
+                    isBuiltinMonitor = builtinIdx >= 0 ? monitor.index === builtinIdx : monitor.index === primaryIdx;
+
+                const resolved = resolveHardwareNotch({
+                    mode: this._mode,
+                    overrideWidth: this._overrideWidth,
+                    overrideHeight: this._overrideHeight,
+                    detected: this._detected,
+                    isBuiltinMonitor,
+                    monitorWidth: monitor.width,
+                    monitorHeight: monitor.height,
+                    scale,
+                });
+                if (resolved.width > 0 && resolved.height > 0)
+                    next.set(monitor.index, Object.freeze(resolved));
+            }
+        };
+        populate();
+
+        let changed = next.size !== this._cache.size;
+        if (!changed) {
+            for (const [idx, val] of next) {
+                const prev = this._cache.get(idx);
+                if (!prev || prev.width !== val.width || prev.height !== val.height) {
+                    changed = true;
+                    break;
+                }
+            }
         }
+        this._cache = next;
+        return changed;
     }
 
     async _probe() {
@@ -223,10 +238,8 @@ export class HardwareNotch {
         const compatChanged = prev.compatible.join('\0') !== compatible.join('\0');
         const changed = prev.showNotch !== showNotch || prev.physicalHeight !== physicalHeight || compatChanged;
         this._detected = {showNotch, compatible, physicalHeight};
-        if (changed) {
-            this._rebuildCache();
+        if (changed && this._rebuildCache())
             this._onChange?.();
-        }
     }
 
     _monitorManager() {

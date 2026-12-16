@@ -180,12 +180,16 @@ export default class DynamicIslandExtension extends Extension {
         });
         this._signals.connect(this._settings, 'changed::enable-file-shelf', () =>
             this._views.dashboard.setShelfEnabled(this._settings.get_boolean('enable-file-shelf')));
-        this._signals.connect(this._settings, 'changed::monitor-mode', () => this._syncMirrors());
+        this._signals.connect(this._settings, 'changed::monitor-mode', () => {
+            this._syncMirrors();
+            this._applyState();
+        });
         // The island hides itself under the screenshot UI; the mascot must stop polling then too.
         this._signals.connect(Main.screenshotUI, 'notify::visible', () => this._applyState());
         this._signals.connect(Main.layoutManager, 'monitors-changed', () => {
             this._positionRevealEdge();
             this._syncMirrors();
+            this._applyState();
         });
         this._signals.connect(St.ThemeContext.get_for_stage(global.stage), 'changed', () => {
             if (this._island.wrapNotchWidth > 0)
@@ -925,10 +929,10 @@ export default class DynamicIslandExtension extends Extension {
         this._scrollStepper = null;
         this._queue?.destroy();
         this._queue = null;
-        this._hardwareNotch?.destroy();
-        this._hardwareNotch = null;
         this._island?.destroy();
         this._island = null;
+        this._hardwareNotch?.destroy();
+        this._hardwareNotch = null;
         this._settings = null;
     }
 }
