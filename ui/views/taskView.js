@@ -7,6 +7,7 @@ import St from 'gi://St';
 import * as Animation from 'resource:///org/gnome/shell/ui/animation.js';
 import {VERTICAL} from '../../core/compat.js';
 
+import {NotchCompactBox} from '../notchCompact.js';
 import {playMotion} from '../motions.js';
 import {formatDuration} from './dashboard/format.js';
 
@@ -22,6 +23,8 @@ export class TaskView {
         this._tickId = 0;
         this._active = false;
         this._finishedKey = null;
+        this._notchWidth = 0;
+        this._notchedSize = null;
         this.badgeSize = [34, 34];
         this._buildCompact();
         this._buildBadge();
@@ -42,11 +45,33 @@ export class TaskView {
     }
 
     get compactSize() {
+        if (this._notchedSize)
+            return this._notchedSize;
         return this._running && (this._data?.runningCount ?? 0) > 1 ? [168, 32] : [150, 32];
     }
 
+    setNotchWidth(width) {
+        const next = Math.max(0, Math.round(width || 0));
+        if (next === 0 && this._notchWidth === 0)
+            return false;
+        const [prevW, prevH] = this.compactSize;
+        this._notchWidth = next;
+        this._syncCompactBox();
+        const [nextW, nextH] = this.compactSize;
+        return nextW !== prevW || nextH !== prevH;
+    }
+
+    _syncCompactBox() {
+        const extra = this._running && (this._data?.runningCount ?? 0) > 1;
+        this._notchedSize = this._compactBox.layout({
+            notchWidth: this._notchWidth,
+            leftWidth: 20,
+            rightWidth: extra ? 82 : 64,
+        });
+    }
+
     _buildCompact() {
-        this.compactActor = new St.BoxLayout({style_class: 'di-task-compact', x_expand: true});
+        this._compactBox = new NotchCompactBox('di-task-compact');
         this._compactSpinner = new Animation.Spinner(SPINNER_SIZE, {animate: false});
         this._compactSpinner.y_align = Clutter.ActorAlign.CENTER;
         this._compactElapsed = new St.Label({
@@ -60,9 +85,11 @@ export class TaskView {
             y_align: Clutter.ActorAlign.CENTER,
             visible: false,
         });
-        this.compactActor.add_child(this._compactSpinner);
-        this.compactActor.add_child(this._compactElapsed);
-        this.compactActor.add_child(this._compactBadge);
+        this._compactBox.left.add_child(this._compactSpinner);
+        this._compactBox.right.add_child(this._compactElapsed);
+        this._compactBox.right.add_child(this._compactBadge);
+        this.compactActor = this._compactBox.actor;
+        this._syncCompactBox();
     }
 
     _buildBadge() {
@@ -121,6 +148,7 @@ export class TaskView {
         this._compactBadge.visible = extra > 0;
         if (extra > 0)
             this._compactBadge.text = `+${extra}`;
+        this._syncCompactBox();
 
         const canFocus = Boolean(data.canFocus);
         this._focusBtn.visible = canFocus;

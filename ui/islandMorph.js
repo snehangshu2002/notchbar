@@ -100,6 +100,8 @@ export class IslandMorph {
     }
 
     _reserveTarget() {
+        if (this._island.wrapNotchWidth > 0)
+            return 0;
         const splitW = this._island._split.targetWidth;
         return splitW > 0 ? this._splitGap + splitW : 0;
     }

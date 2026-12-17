@@ -24,6 +24,25 @@
       <default>6</default>
       <summary>Gap between the top of the screen and the island in pill mode, in pixels</summary>
     </key>
+    <key name="hardware-notch-mode" type="s">
+      <choices>
+        <choice value="auto"/>
+        <choice value="on"/>
+        <choice value="off"/>
+      </choices>
+      <default>'auto'</default>
+      <summary>Adapt layout for displays with a physical camera notch</summary>
+    </key>
+    <key name="hardware-notch-width" type="i">
+      <range min="0" max="400"/>
+      <default>0</default>
+      <summary>Physical camera notch width override in pixels (0 = automatic)</summary>
+    </key>
+    <key name="hardware-notch-height" type="i">
+      <range min="0" max="80"/>
+      <default>0</default>
+      <summary>Physical camera notch height override in pixels (0 = automatic)</summary>
+    </key>
     <key name="task-threshold-sec" type="i">
       <range min="1" max="3600"/>
       <default>10</default>

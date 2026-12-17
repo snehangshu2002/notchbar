@@ -2,6 +2,7 @@ import Clutter from 'gi://Clutter';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 import {VERTICAL} from '../../core/compat.js';
+import {NotchCompactBox} from '../notchCompact.js';
 
 const RING_SIZE = 20;
 const RING_STROKE = 2.4;
@@ -28,6 +29,7 @@ export class TimerView {
         this._actions = actions;
         this._data = null;
         this._fraction = 0;
+        this._notchWidth = 0;
 
         this._buildCompact();
         this._buildBadge();
@@ -42,12 +44,19 @@ export class TimerView {
         return this._data?.state === 'finished';
     }
 
+    setNotchWidth(width) {
+        const next = Math.max(0, Math.round(width || 0));
+        if (next === 0 && this._notchWidth === 0)
+            return false;
+        const [prevW, prevH] = this.compactSize;
+        this._notchWidth = next;
+        const notched = this._compactBox.layout({notchWidth: next, leftWidth: 22, rightWidth: 54});
+        this.compactSize = notched ?? [115, 32];
+        return this.compactSize[0] !== prevW || this.compactSize[1] !== prevH;
+    }
+
     _buildCompact() {
-        this.compactActor = new St.BoxLayout({
-            style_class: 'di-timer-compact',
-            x_expand: true,
-            y_align: Clutter.ActorAlign.CENTER,
-        });
+        this._compactBox = new NotchCompactBox('di-timer-compact');
 
         this._ring = new St.DrawingArea({
             style_class: 'di-timer-ring',
@@ -65,8 +74,10 @@ export class TimerView {
             y_align: Clutter.ActorAlign.CENTER,
         });
 
-        this.compactActor.add_child(this._ring);
-        this.compactActor.add_child(this._compactTime);
+        this._compactBox.left.add_child(this._ring);
+        this._compactBox.right.add_child(this._compactTime);
+        this.compactActor = this._compactBox.actor;
+        this._compactBox.layout({notchWidth: 0});
     }
 
     _buildBadge() {

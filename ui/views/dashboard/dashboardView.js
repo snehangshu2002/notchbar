@@ -56,6 +56,12 @@ export class DashboardView {
         return changed;
     }
 
+    setNotchWidth(width) {
+        const changed = this._compact.setNotchWidth(width);
+        this.compactSize = this._compact.size;
+        return changed;
+    }
+
     _buildExpanded() {
         // Reactive so scrolls over the dashboard's background target it (and reach the
         // captured handler below) instead of the island; clicks still bubble to the island.

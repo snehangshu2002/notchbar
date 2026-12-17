@@ -27,12 +27,20 @@ const ANIMATION_STYLES = [
     ['snappy', 'Snappy'],
 ];
 
+const HARDWARE_NOTCH_MODES = [
+    ['auto', 'Automatic (Asahi / MacBook)'],
+    ['on', 'Always enabled'],
+    ['off', 'Disabled'],
+];
+
 export default class DynamicIslandPrefs extends ExtensionPreferences {
     fillPreferencesWindow(window) {
         const settings = this.getSettings();
         const {group, addSwitch, addCombo, addSpin} = makeRows(settings);
         const page = new Adw.PreferencesPage({title: 'Island', icon_name: 'preferences-system-symbolic'});
         const appearance = group(page, 'Appearance');
+        const hwNotch = group(page, 'Hardware Notch',
+            'Wraps a physical display notch (such as on MacBook Pro/Air running Linux) so controls never hide behind the camera cutout');
         const behaviour = group(page, 'Features and Behavior');
         const alerts = group(page, 'System Alerts');
 
@@ -44,6 +52,21 @@ export default class DynamicIslandPrefs extends ExtensionPreferences {
         addSpin(appearance, 'dashboard-height', 'Dashboard height', 'Size of the opened island in pixels', 600, 260);
         addSwitch(appearance, 'tweak-macos-topbar', 'macOS transparent top bar',
             'Transparent over the desktop, solid black (fused with the notch) when a window is maximized');
+
+        addCombo(hwNotch, 'hardware-notch-mode', 'Hardware notch handling',
+            'Auto-detects Asahi Linux apple_dcp / device-tree notches on the built-in display', HARDWARE_NOTCH_MODES);
+        const notchWidthRow = addSpin(hwNotch, 'hardware-notch-width', 'Notch width (px)',
+            'Logical pixels; 0 uses automatic detection or 190 px default', 400);
+        const notchHeightRow = addSpin(hwNotch, 'hardware-notch-height', 'Notch height (px)',
+            'Logical pixels; 0 uses automatic detection or 34 px default', 80);
+        const syncNotchRows = () => {
+            const active = settings.get_string('hardware-notch-mode') !== 'off';
+            notchWidthRow.sensitive = active;
+            notchHeightRow.sensitive = active;
+        };
+        syncNotchRows();
+        const notchModeId = settings.connect('changed::hardware-notch-mode', syncNotchRows);
+        hwNotch.connect('destroy', () => settings.disconnect(notchModeId));
 
         addSwitch(behaviour, 'expand-on-hover', 'Expand on hover', 'Show details while the pointer is over the island');
         addSwitch(behaviour, 'auto-hide-idle', 'Hide when idle', 'Fade out when idle; reveal on top-edge hover');

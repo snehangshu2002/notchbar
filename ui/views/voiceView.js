@@ -8,6 +8,7 @@ import * as Animation from 'resource:///org/gnome/shell/ui/animation.js';
 
 import {formatDuration} from './dashboard/format.js';
 import {VERTICAL} from '../../core/compat.js';
+import {NotchCompactBox} from '../notchCompact.js';
 
 const SPINNER_SIZE = 16;
 const MAX_REPLY_CHARS = 180;
@@ -26,6 +27,8 @@ export class VoiceView {
         this._active = false;
         this._pulsing = false;
         this._tickId = 0;
+        this._notchWidth = 0;
+        this._notchedSize = null;
         this.badgeSize = [34, 34];
         this._build();
     }
@@ -44,15 +47,26 @@ export class VoiceView {
     }
 
     get compactSize() {
-        return [170, 32];
+        return this._notchedSize ?? [170, 32];
     }
 
     get expandedSize() {
         return this.autoExpand ? [380, 96] : [360, 64];
     }
 
+    setNotchWidth(width) {
+        const next = Math.max(0, Math.round(width || 0));
+        if (next === 0 && this._notchWidth === 0)
+            return false;
+        const [prevW, prevH] = this.compactSize;
+        this._notchWidth = next;
+        this._notchedSize = this._compactBox.layout({notchWidth: next, leftWidth: 20, rightWidth: 104});
+        const [nextW, nextH] = this.compactSize;
+        return nextW !== prevW || nextH !== prevH;
+    }
+
     _build() {
-        this.compactActor = new St.BoxLayout({style_class: 'di-voice-compact', x_expand: true});
+        this._compactBox = new NotchCompactBox('di-voice-compact');
         this._compactMic = new St.Icon({icon_name: 'audio-input-microphone-symbolic', icon_size: 16, style_class: 'di-voice-mic'});
         this._compactSpinner = new Animation.Spinner(SPINNER_SIZE, {animate: false});
         this._compactSpinner.y_align = Clutter.ActorAlign.CENTER;
@@ -62,9 +76,11 @@ export class VoiceView {
             x_align: Clutter.ActorAlign.END,
             y_align: Clutter.ActorAlign.CENTER,
         });
-        this.compactActor.add_child(this._compactMic);
-        this.compactActor.add_child(this._compactSpinner);
-        this.compactActor.add_child(this._compactLabel);
+        this._compactBox.left.add_child(this._compactMic);
+        this._compactBox.left.add_child(this._compactSpinner);
+        this._compactBox.right.add_child(this._compactLabel);
+        this.compactActor = this._compactBox.actor;
+        this._compactBox.layout({notchWidth: 0});
 
         this.badgeActor = new St.Bin({style_class: 'di-voice-badge', x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER});
         this._badgeMic = new St.Icon({icon_name: 'audio-input-microphone-symbolic', icon_size: 16, style_class: 'di-voice-mic'});

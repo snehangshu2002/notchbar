@@ -206,6 +206,10 @@
     color: #fff;
 }
 
+.di-island-content .di-notch-wrapped {
+    spacing: 0;
+}
+
 .di-visualizer {
     spacing: 2px;
 }
